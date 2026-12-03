@@ -24,6 +24,21 @@ swift test              # 18 tests; calls the real /usr/bin/ssh (offline, except
 `NOTARIZE=1 NOTARY_PROFILE=<profile> ./build.sh` notarizes and staples, using a `notarytool store-credentials` keychain profile.
 `SIGN_IDENTITY="Developer ID Application: …"` picks a certificate when you have more than one.
 
+## Releasing
+
+`release.sh` builds a signed DMG with the drag-to-Applications window, notarizes and staples both the app
+and the DMG, and prints the SHA-256 for the release notes:
+
+```sh
+xcrun notarytool store-credentials pq-guard-notary --apple-id <apple-id> --team-id <team-id>   # once
+NOTARY_PROFILE=pq-guard-notary ./release.sh     # → dist/PQ-Guard-<version>.dmg
+SKIP_NOTARIZE=1 ./release.sh                    # signed only, to check the layout
+gh release create v<version> dist/PQ-Guard-<version>.dmg
+```
+
+The DMG window is laid out by `packaging/dmg_settings.py` (dmgbuild, run through `uvx`) over a background
+drawn by `packaging/make_dmg_background.swift`.
+
 ## What it checks
 
 | Rule | What it does |

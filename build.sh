@@ -24,7 +24,7 @@ if [ ! -f AppIcon.icns ]; then
     rm -rf "$TMP"
 fi
 
-pkill -x PQGuard 2>/dev/null || true
+[ "$DEST" = "$HOME/Applications" ] && { pkill -x PQGuard 2>/dev/null || true; }
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Helpers" "$APP/Contents/Resources"
 cp "$BIN_DIR/PQGuardApp" "$APP/Contents/MacOS/PQGuard"
@@ -47,9 +47,12 @@ codesign --verify --strict --deep "$APP"
 codesign -d -r- "$APP" 2>&1 | grep -q cdhash && { echo "✗ designated requirement is cdhash-based" >&2; exit 1; }
 echo "✓ $APP"
 
-mkdir -p "$HOME/.local/bin"
-ln -sf "$APP/Contents/Helpers/pqguard" "$HOME/.local/bin/pqguard"
-echo "✓ CLI: ~/.local/bin/pqguard"
+# Link the CLI only for a normal install, not when staging a release into another folder.
+if [ "$DEST" = "$HOME/Applications" ]; then
+    mkdir -p "$HOME/.local/bin"
+    ln -sf "$APP/Contents/Helpers/pqguard" "$HOME/.local/bin/pqguard"
+    echo "✓ CLI: ~/.local/bin/pqguard"
+fi
 
 if [ "${NOTARIZE:-0}" = "1" ]; then
     : "${NOTARY_PROFILE:?set NOTARY_PROFILE to your notarytool keychain profile}"
