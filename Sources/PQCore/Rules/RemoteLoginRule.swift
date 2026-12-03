@@ -1,0 +1,99 @@
+import Foundation
+
+/// The Mac's own SSH server reads the same Apple crypto.conf. In SSH the client's preference
+/// picks the algorithm, so the server only matters if it can't do post-quantum at all
+/// (for example under the FIPS profile). The admin fix is offered only in that case.
+public final class RemoteLoginRule: PQRule, @unchecked Sendable {
+    public let spec: RuleSpec
+    public init(spec: RuleSpec) { self.spec = spec }
+
+    var dropIn: String { spec.dropInPath ?? "/etc/ssh/sshd_config.d/000-pq-guard.conf" }
+    var pqList: [String] { spec.pqAlgorithms ?? ["mlkem768x25519-sha256"] }
+
+    func remoteLoginOn() -> Bool {
+        Shell.run("/usr/bin/nc", ["-z", "-G", "2", "127.0.0.1", "22"], timeout: 5).ok
+    }
+
+    /// Offers only post-quantum algorithms to localhost, with no config, keys or known_hosts writes.
+    func serverAcceptsPQ() -> ProbeResult {
+        let r = Shell.run("/usr/bin/ssh", [
+            "-F", "/dev/null", "-v", "-T", "-n",
+            "-o", "KexAlgorithms=\(pqList.joined(separator: ","))",
+            "-o", "BatchMode=yes", "-o", "PubkeyAuthentication=no", "-o", "PasswordAuthentication=no",
+            "-o", "KbdInteractiveAuthentication=no", "-o", "GSSAPIAuthentication=no", "-o", "IdentityAgent=none",
+            "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "GlobalKnownHostsFile=/dev/null",
+            "-o", "ConnectTimeout=4", "127.0.0.1", "true",
+        ], environment: Shell.baseEnvironment(), timeout: 10)
+        let kex = SSHInspector.negotiatedKex(r.stderr)
+        let error = kex == nil ? (r.stderr.contains("no matching key exchange") ? "No shared post-quantum key exchange" : "Couldn't connect") : nil
+        return ProbeResult(host: "localhost", kex: kex, isPQ: kex != nil, error: error, skipped: nil)
+    }
+
+    public func detect(_ ctx: RuleContext) -> CheckResult {
+        var result = CheckResult(id: spec.id, title: spec.title, group: spec.group, status: .info, summary: "")
+        result.canUndo = ctx.state.record(spec.id) != nil && FileManager.default.fileExists(atPath: dropIn)
+        guard remoteLoginOn() else {
+            result.summary = "Remote Login is off"
+            return result
+        }
+        let probe = serverAcceptsPQ()
+        if probe.isPQ {
+            result.status = .pq
+            result.summary = "Accepts \(probe.kex ?? "post-quantum") when a client asks"
+            result.details = [
+                "Apple's server config also prefers ecdh-sha2-nistp256, but in SSH the connecting client's order decides. Clients that prefer post-quantum get it, so no change is needed here.",
+            ]
+        } else if probe.error == "No shared post-quantum key exchange" {
+            result.status = .notPQ
+            result.summary = "Refuses post-quantum key exchange"
+            result.details = ["The server's crypto profile leaves out the post-quantum algorithms."]
+            result.fix = .adminRequired
+        } else {
+            result.status = .unknown
+            result.summary = "Couldn't test the local SSH server"
+        }
+        return result
+    }
+
+    public func plan(_ ctx: RuleContext) throws -> FixPlan {
+        let content = ["# PQ Guard: post-quantum key exchange for Remote Login (added \(Dates.day())). Undo in PQ Guard.", spec.directive ?? ""]
+        return FixPlan(
+            ruleId: spec.id,
+            title: "Let this Mac's SSH server use post-quantum key exchange",
+            explanation: "Adds a drop-in file that sshd reads before Apple's 100-macos.conf. macOS asks for your admin password. sshd checks the config (sshd -t) and the file is removed again if the check fails.",
+            steps: [PlanStep(kind: .adminCommand, title: "Create \(dropIn)", path: dropIn, preview: content.map { "+ " + $0 }.joined(separator: "\n"))],
+            warnings: ["New SSH connections to this Mac pick it up. Existing sessions are unaffected."],
+            requiresAdmin: true,
+            payload: ["content": content.joined(separator: "\n") + "\n"]
+        )
+    }
+
+    static func adminShell(_ script: String) -> ShellResult {
+        let escaped = script.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        return Shell.run("/usr/bin/osascript", ["-e", "do shell script \"\(escaped)\" with administrator privileges"], timeout: 300)
+    }
+
+    public func apply(_ plan: FixPlan, _ ctx: RuleContext) throws -> AppliedRecord {
+        guard let content = plan.payload["content"] else { throw PQError.io("Plan is incomplete.") }
+        guard !FileManager.default.fileExists(atPath: dropIn) else { throw PQError.notApplicable("\(dropIn) already exists.") }
+        let b64 = Data(content.utf8).base64EncodedString()
+        let script = "set -e; f='\(dropIn)'; echo '\(b64)' | /usr/bin/base64 -D > \"$f\"; /bin/chmod 644 \"$f\"; if ! /usr/sbin/sshd -t; then /bin/rm -f \"$f\"; exit 3; fi"
+        let r = Self.adminShell(script)
+        guard r.ok else {
+            if r.stderr.contains("-128") { throw PQError.commandFailed("Cancelled.") }
+            throw PQError.validationFailed("sshd -t rejected the change, so it was removed. \(r.stderr)")
+        }
+        return AppliedRecord(ruleId: spec.id, appliedAt: Date(), targetPath: dropIn, backupPath: nil, originalExisted: false,
+                             originalSHA256: nil, writtenSHA256: SafeFile.sha256(Data(content.utf8)))
+    }
+
+    public func undo(_ ctx: RuleContext) throws -> UndoReport {
+        guard ctx.state.record(spec.id) != nil else { throw PQError.notApplied(spec.title) }
+        guard FileManager.default.fileExists(atPath: dropIn) else {
+            return UndoReport(ruleId: spec.id, mode: .nothingToUndo, message: "\(dropIn) is already gone.", byteIdentical: nil)
+        }
+        let r = Self.adminShell("/bin/rm -f '\(dropIn)'")
+        guard r.ok else { throw PQError.commandFailed(r.stderr.contains("-128") ? "Cancelled." : r.stderr) }
+        return UndoReport(ruleId: spec.id, mode: .restoredBackup, message: "Removed \(dropIn).", byteIdentical: true)
+    }
+}

@@ -1,0 +1,141 @@
+import Foundation
+
+/// The proof point: macOS ships a client preference that puts classical ECDH first,
+/// so SSH skips post-quantum key exchange even though OpenSSH supports it.
+public final class SSHKexRule: PQRule, @unchecked Sendable {
+    public let spec: RuleSpec
+    var directive: String { spec.directive ?? "" }
+    public var pqSet: Set<String> { Set(spec.pqAlgorithms ?? []) }
+
+    public init(spec: RuleSpec) { self.spec = spec }
+
+    func readConfig(_ env: PQEnvironment) -> (text: String, sha: String?) {
+        guard let data = SafeFile.read(env.sshConfig) else { return ("", nil) }
+        return (String(decoding: data, as: UTF8.self), SafeFile.sha256(data))
+    }
+
+    public func detect(_ ctx: RuleContext) -> CheckResult {
+        let inspector = ctx.inspector
+        let (text, _) = readConfig(ctx.env)
+        var result = CheckResult(id: spec.id, title: spec.title, group: spec.group, status: .unknown, summary: "")
+        result.canUndo = ctx.state.record(spec.id) != nil
+
+        let star = inspector.effective(host: "*")
+        guard star.ok, let first = star.kex.first else {
+            result.summary = "ssh could not read your config"
+            result.details = [star.error.isEmpty ? "ssh -G failed." : star.error]
+            return result
+        }
+
+        var hosts: [HostKex] = []
+        for alias in inspector.aliases(configText: text) {
+            let kex = alias == "*" ? star.kex : inspector.effective(host: alias).kex
+            hosts.append(HostKex(host: alias == "*" ? "All hosts (*)" : alias, firstAlgorithm: kex.first, isPQ: kex.first.map(pqSet.contains) ?? false))
+        }
+        result.hosts = hosts
+
+        let starPQ = pqSet.contains(first)
+        let classicalAliases = hosts.dropFirst().filter { !$0.isPQ }
+        if !starPQ {
+            result.status = .notPQ
+            result.summary = "SSH offers \(first) first"
+        } else if !classicalAliases.isEmpty {
+            result.status = .warning
+            result.summary = "\(classicalAliases.count) host\(classicalAliases.count == 1 ? "" : "s") still classical"
+        } else {
+            result.status = .pq
+            result.summary = "SSH offers \(first) first"
+        }
+
+        result.details.append("Effective order: " + star.kex.prefix(5).joined(separator: ", ") + (star.kex.count > 5 ? ", …" : ""))
+        if !starPQ, let source = inspector.systemPreferenceSource() {
+            result.details.append(source)
+        }
+        if let pinned = Optional(SSHConfigText.pinnedKexHosts(text)), !pinned.hosts.isEmpty {
+            result.details.append("Your config sets KexAlgorithms for: \(pinned.hosts.joined(separator: ", ")). The fix leaves those hosts alone.")
+        }
+
+        let blockPresent = SSHConfigText.containsBlock(text)
+        if result.canUndo && !blockPresent {
+            result.fixNote = "PQ Guard's lines were removed from ~/.ssh/config by hand. PQ Guard won't add them back on its own."
+        }
+        if result.status != .pq && !blockPresent {
+            result.fix = .available
+        } else if result.status != .pq && blockPresent {
+            result.fixNote = "PQ Guard's line is present but something earlier in the config overrides it."
+        }
+        return result
+    }
+
+    public func plan(_ ctx: RuleContext) throws -> FixPlan {
+        let (text, sha) = readConfig(ctx.env)
+        if SSHConfigText.containsBlock(text) {
+            throw PQError.notApplicable("~/.ssh/config already has PQ Guard's line.")
+        }
+        let pinned = SSHConfigText.pinnedKexHosts(text)
+        let block = SSHConfigText.makeBlock(directive: directive, exemptHosts: pinned.hosts, date: Dates.day())
+        let target = (try? SafeFile.resolveTarget(ctx.env.sshConfig)) ?? ctx.env.sshConfig
+
+        var warnings: [String] = []
+        if target.path != ctx.env.sshConfig.path {
+            warnings.append("\(ctx.env.sshConfig.path) is a link; the change is written to \(target.path).")
+        }
+        if !SSHConfigText.includes(text).isEmpty {
+            warnings.append("The line goes above your Include lines, because in ssh_config the first value wins.")
+        }
+        if !pinned.hosts.isEmpty {
+            warnings.append("Hosts with their own KexAlgorithms line keep it: \(pinned.hosts.joined(separator: ", ")).")
+        }
+        if pinned.inMatchBlock {
+            warnings.append("A Match block in your config sets KexAlgorithms. It will be overridden for the hosts it matches.")
+        }
+        if sha == nil {
+            warnings.append("~/.ssh/config doesn't exist yet. PQ Guard will create it with permissions 600.")
+        }
+
+        return FixPlan(
+            ruleId: spec.id,
+            title: "Prefer post-quantum SSH key exchange",
+            explanation: "Adds one KexAlgorithms line at the top of ~/.ssh/config, between two marker comments so PQ Guard can find it again. The ^ puts the post-quantum hybrids first and keeps every classical algorithm behind them, so servers without post-quantum support still connect. Nothing under /etc is changed and no admin password is needed.",
+            steps: [PlanStep(kind: .editFile, title: "Edit ~/.ssh/config", path: target.path, preview: Preview.insertion(block, before: text))],
+            warnings: warnings,
+            requiresAdmin: false,
+            payload: ["block": block.joined(separator: "\n"), "sourceSHA": sha ?? ""]
+        )
+    }
+
+    public func apply(_ plan: FixPlan, _ ctx: RuleContext) throws -> AppliedRecord {
+        try ctx.env.ensureDirectories()
+        let (text, sha) = readConfig(ctx.env)
+        guard (sha ?? "") == plan.payload["sourceSHA"] else { throw PQError.fileChanged("~/.ssh/config") }
+        guard let blockText = plan.payload["block"] else { throw PQError.io("Plan is missing its change.") }
+        let newText = SSHConfigText.insert(block: blockText.components(separatedBy: "\n"), into: text)
+
+        let inspector = ctx.inspector
+        let pq = pqSet
+        let outcome = try SafeFile.replace(
+            ctx.env.sshConfig, with: Data(newText.utf8), expectedSHA256: sha,
+            backupDir: ctx.env.backupDir, backupLabel: "ssh-config"
+        ) { candidate in
+            let eff = inspector.effective(host: "*", config: candidate)
+            guard eff.ok else { throw PQError.validationFailed(eff.error) }
+            guard let first = eff.kex.first, pq.contains(first) else {
+                throw PQError.validationFailed("With the change, ssh would still offer \(eff.kex.first ?? "nothing") first.")
+            }
+        }
+        return AppliedRecord(
+            ruleId: spec.id, appliedAt: Date(), targetPath: outcome.target.path,
+            backupPath: outcome.backup?.path, originalExisted: outcome.originalExisted,
+            originalSHA256: outcome.originalSHA256, writtenSHA256: outcome.writtenSHA256 ?? ""
+        )
+    }
+
+    public func undo(_ ctx: RuleContext) throws -> UndoReport {
+        guard let record = ctx.state.record(spec.id) else { throw PQError.notApplied(spec.title) }
+        let inspector = ctx.inspector
+        return try BlockFile.undo(record, ctx: ctx, label: "ssh-config") { candidate in
+            let eff = inspector.effective(host: "*", config: candidate)
+            guard eff.ok else { throw PQError.validationFailed(eff.error) }
+        }
+    }
+}

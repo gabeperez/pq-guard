@@ -1,0 +1,117 @@
+import CryptoKit
+import Foundation
+
+/// Backup, validate, then atomically replace. Nothing is written if validation fails
+/// or if the file changed after it was read.
+public enum SafeFile {
+    public struct Outcome: Sendable {
+        public var target: URL
+        public var backup: URL?
+        public var originalExisted: Bool
+        public var originalSHA256: String?
+        public var writtenSHA256: String?
+    }
+
+    public static func sha256(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Follows symlinks (dotfile managers often link ~/.ssh/config) so the rename
+    /// replaces the real file instead of turning the link into a plain file.
+    public static func resolveTarget(_ url: URL) throws -> URL {
+        var current = url
+        for _ in 0..<16 {
+            guard let dest = try? FileManager.default.destinationOfSymbolicLink(atPath: current.path) else {
+                return current
+            }
+            current = dest.hasPrefix("/")
+                ? URL(fileURLWithPath: dest)
+                : current.deletingLastPathComponent().appendingPathComponent(dest)
+            current = current.standardizedFileURL
+        }
+        throw PQError.io("Too many symbolic links at \(url.path)")
+    }
+
+    public static func read(_ url: URL) -> Data? {
+        guard let target = try? resolveTarget(url) else { return nil }
+        return FileManager.default.contents(atPath: target.path)
+    }
+
+    public static func backup(_ data: Data, label: String, into dir: URL) throws -> URL {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let stamp = Self.stamp()
+        var url = dir.appendingPathComponent("\(label)-\(stamp).bak")
+        var n = 2
+        while FileManager.default.fileExists(atPath: url.path) {
+            url = dir.appendingPathComponent("\(label)-\(stamp)-\(n).bak")
+            n += 1
+        }
+        guard FileManager.default.createFile(atPath: url.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
+            throw PQError.io("Could not write backup at \(url.path)")
+        }
+        return url
+    }
+
+    static func stamp() -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyyMMdd-HHmmss"
+        return f.string(from: Date())
+    }
+
+    /// Replaces `url` with `newData`, or deletes it when `newData` is nil.
+    /// - expectedSHA256: hash of the content the caller based its edit on (nil = file must not exist).
+    public static func replace(
+        _ url: URL,
+        with newData: Data?,
+        expectedSHA256: String?,
+        backupDir: URL?,
+        backupLabel: String,
+        defaultMode: Int = 0o600,
+        validate: ((URL) throws -> Void)? = nil
+    ) throws -> Outcome {
+        let fm = FileManager.default
+        let target = try resolveTarget(url)
+        let current = fm.contents(atPath: target.path)
+        let currentSHA = current.map(sha256)
+        guard currentSHA == expectedSHA256 else { throw PQError.fileChanged(target.path) }
+
+        var backupURL: URL?
+        if let current, let backupDir {
+            backupURL = try backup(current, label: backupLabel, into: backupDir)
+        }
+
+        let attrs = (try? fm.attributesOfItem(atPath: target.path)) ?? [:]
+        let mode = (attrs[.posixPermissions] as? NSNumber)?.intValue ?? defaultMode
+
+        guard let newData else {
+            if current != nil { try fm.removeItem(at: target) }
+            return Outcome(target: target, backup: backupURL, originalExisted: current != nil, originalSHA256: currentSHA, writtenSHA256: nil)
+        }
+
+        let dir = target.deletingLastPathComponent()
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let temp = dir.appendingPathComponent(".\(target.lastPathComponent).pq-guard-\(UUID().uuidString.prefix(8))")
+        guard fm.createFile(atPath: temp.path, contents: newData, attributes: [.posixPermissions: 0o600]) else {
+            throw PQError.io("Could not write a temporary file in \(dir.path)")
+        }
+        do {
+            try validate?(temp)
+            var newAttrs: [FileAttributeKey: Any] = [.posixPermissions: mode]
+            if let owner = attrs[.ownerAccountID] { newAttrs[.ownerAccountID] = owner }
+            if let group = attrs[.groupOwnerAccountID] { newAttrs[.groupOwnerAccountID] = group }
+            try fm.setAttributes(newAttrs, ofItemAtPath: temp.path)
+            // Last check right before the swap, so an edit made during validation is never lost.
+            guard fm.contents(atPath: target.path).map(sha256) == currentSHA else {
+                throw PQError.fileChanged(target.path)
+            }
+            guard rename(temp.path, target.path) == 0 else {
+                throw PQError.io("Could not replace \(target.path): \(String(cString: strerror(errno)))")
+            }
+        } catch {
+            try? fm.removeItem(at: temp)
+            throw error
+        }
+        return Outcome(target: target, backup: backupURL, originalExisted: current != nil, originalSHA256: currentSHA, writtenSHA256: sha256(newData))
+    }
+}

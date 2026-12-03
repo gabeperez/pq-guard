@@ -1,0 +1,187 @@
+import Foundation
+
+/// Read-only parsing plus the exact text edits PQ Guard makes to ssh_config files.
+/// Lines are split on "\n" and re-joined with "\n", so untouched bytes round-trip exactly.
+public enum SSHConfigText {
+    public static let beginMarker = "# PQ Guard:"
+    public static let endMarker = "# PQ Guard end"
+
+    public struct Directive: Sendable {
+        public var keyword: String  // lowercased
+        public var args: [String]
+        public var line: Int        // 0-based
+    }
+
+    public static func directives(_ text: String) -> [Directive] {
+        var result: [Directive] = []
+        for (index, raw) in text.components(separatedBy: "\n").enumerated() {
+            let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if line.isEmpty || line.hasPrefix("#") { continue }
+            var keyword = ""
+            var rest = Substring(line)
+            while let c = rest.first, !c.isWhitespace, c != "=" { keyword.append(c); rest = rest.dropFirst() }
+            rest = rest.drop(while: { $0.isWhitespace })
+            if rest.first == "=" { rest = rest.dropFirst().drop(while: { $0.isWhitespace }) }
+            result.append(Directive(keyword: keyword.lowercased(), args: tokenize(String(rest)), line: index))
+        }
+        return result
+    }
+
+    static func tokenize(_ s: String) -> [String] {
+        var tokens: [String] = []
+        var current = ""
+        var inQuotes = false
+        var hasToken = false
+        for c in s {
+            if c == "\"" { inQuotes.toggle(); hasToken = true; continue }
+            if c.isWhitespace && !inQuotes {
+                if hasToken { tokens.append(current); current = ""; hasToken = false }
+                continue
+            }
+            if c == "#" && !inQuotes && !hasToken { break }  // trailing comment
+            current.append(c)
+            hasToken = true
+        }
+        if hasToken { tokens.append(current) }
+        return tokens
+    }
+
+    static func isConcreteAlias(_ token: String) -> Bool {
+        !token.contains("*") && !token.contains("?") && !token.hasPrefix("!") && !token.isEmpty
+    }
+
+    /// Concrete Host aliases, in file order, without duplicates.
+    public static func hostAliases(_ text: String) -> [String] {
+        var seen = Set<String>()
+        var out: [String] = []
+        for d in directives(text) where d.keyword == "host" {
+            for token in d.args where isConcreteAlias(token) && seen.insert(token).inserted {
+                out.append(token)
+            }
+        }
+        return out
+    }
+
+    public static func includes(_ text: String) -> [String] {
+        directives(text).filter { $0.keyword == "include" }.flatMap(\.args)
+    }
+
+    /// Host patterns whose own block sets KexAlgorithms. A global line placed above them
+    /// would win ("first value wins"), so the fix exempts them instead of overriding them.
+    public static func pinnedKexHosts(_ text: String) -> (hosts: [String], inMatchBlock: Bool) {
+        var current: Directive?
+        var hosts: [String] = []
+        var inMatch = false
+        for d in directives(text) {
+            if d.keyword == "host" || d.keyword == "match" { current = d; continue }
+            guard d.keyword == "kexalgorithms", let block = current else { continue }
+            if block.keyword == "host" {
+                for token in block.args where !token.hasPrefix("!") && token != "*" && !hosts.contains(token) {
+                    hosts.append(token)
+                }
+            } else {
+                inMatch = true
+            }
+        }
+        return (hosts, inMatch)
+    }
+
+    /// The first top-level KexAlgorithms value, if the file sets one outside any Host/Match block.
+    public static func topLevelKex(_ text: String) -> String? {
+        for d in directives(text) {
+            if d.keyword == "host" || d.keyword == "match" { return nil }
+            if d.keyword == "kexalgorithms" { return d.args.first }
+        }
+        return nil
+    }
+
+    public static func containsBlock(_ text: String) -> Bool {
+        text.components(separatedBy: "\n").contains { $0.hasPrefix(beginMarker) }
+    }
+
+    public static func makeBlock(directive: String, exemptHosts: [String], date: String) -> [String] {
+        let begin = "\(beginMarker) prefer post-quantum key exchange (added \(date)). Undo in PQ Guard, or delete through the end marker."
+        if exemptHosts.isEmpty {
+            return [begin, directive, endMarker]
+        }
+        let exempt = exemptHosts.map { "!\($0)" }.joined(separator: ",")
+        return [
+            begin,
+            "# Hosts with their own KexAlgorithms line keep it: \(exemptHosts.joined(separator: ", "))",
+            "Match originalhost *,\(exempt)",
+            "    \(directive)",
+            "Match all",
+            endMarker,
+        ]
+    }
+
+    /// Puts the block at the very top, above every Host, Match and Include line.
+    public static func insert(block: [String], into text: String) -> String {
+        let blockText = block.joined(separator: "\n")
+        return text.isEmpty ? blockText + "\n" : blockText + "\n" + text
+    }
+
+    /// Appends the block at the end (shell profiles, where the last PATH change wins).
+    public static func append(block: [String], to text: String) -> String {
+        let blockText = block.joined(separator: "\n") + "\n"
+        if text.isEmpty { return blockText }
+        return text + (text.hasSuffix("\n") ? "" : "\n") + blockText
+    }
+
+    /// Removes the first marked block. Returns nil when no complete block is present.
+    public static func removeBlock(from text: String) -> String? {
+        var lines = text.components(separatedBy: "\n")
+        guard let start = lines.firstIndex(where: { $0.hasPrefix(beginMarker) }),
+              let end = lines[start...].firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == endMarker })
+        else { return nil }
+        lines.removeSubrange(start...end)
+        return lines.joined(separator: "\n")
+    }
+
+    public struct AliasRemoval: Sendable {
+        public var text: String
+        /// Diff-style preview of what changes.
+        public var preview: [String]
+        public var removed: [String]
+    }
+
+    /// Removes Host aliases. A name that shares its Host line with others is taken off that line;
+    /// a block left with no names is deleted, keeping comments that introduce the next block.
+    public static func removeAliases(_ aliases: Set<String>, from text: String) -> AliasRemoval {
+        var lines = text.components(separatedBy: "\n")
+        var preview: [String] = []
+        var removed: [String] = []
+        func isBlockStart(_ line: String) -> Bool {
+            guard let d = directives(line).first else { return false }
+            return d.keyword == "host" || d.keyword == "match"
+        }
+        var i = 0
+        while i < lines.count {
+            guard let d = directives(lines[i]).first, d.keyword == "host", d.args.contains(where: aliases.contains) else {
+                i += 1; continue
+            }
+            let keep = d.args.filter { !aliases.contains($0) }
+            removed += d.args.filter(aliases.contains)
+            if !keep.isEmpty {
+                let indent = String(lines[i].prefix { $0 == " " || $0 == "\t" })
+                let keyword = lines[i].trimmingCharacters(in: .whitespaces).prefix { !$0.isWhitespace && $0 != "=" }
+                let newLine = "\(indent)\(keyword) \(keep.joined(separator: " "))"
+                preview += ["- " + lines[i], "+ " + newLine]
+                lines[i] = newLine
+                i += 1
+                continue
+            }
+            var end = i + 1
+            while end < lines.count && !isBlockStart(lines[end]) { end += 1 }
+            if end < lines.count {
+                // Comments and blank lines right above the next block belong to it.
+                while end - 1 > i, lines[end - 1].trimmingCharacters(in: .whitespaces).isEmpty || lines[end - 1].trimmingCharacters(in: .whitespaces).hasPrefix("#") {
+                    end -= 1
+                }
+            }
+            preview += lines[i..<end].map { "- " + $0 }
+            lines.removeSubrange(i..<end)
+        }
+        return AliasRemoval(text: lines.joined(separator: "\n"), preview: preview, removed: removed)
+    }
+}

@@ -1,0 +1,101 @@
+# PQ Guard
+
+A macOS menu bar app that finds where this Mac isn't using post-quantum cryptography and fixes
+it safely after you approve each change. "PQ Guard" is a working name.
+
+The first proof point is SSH. macOS ships `/etc/ssh/crypto.conf → crypto/apple.conf` with
+`KexAlgorithms ^ecdh-sha2-nistp256`, so the SSH client offers classical ECDH first even though
+OpenSSH 10.5 supports `mlkem768x25519-sha256`. PQ Guard adds one line at the top of
+`~/.ssh/config`:
+
+```
+KexAlgorithms ^mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com
+```
+
+## Build and run
+
+```sh
+./build.sh              # universal build, Developer ID signed, into ~/Applications/PQ Guard.app
+open ~/Applications/PQ\ Guard.app
+swift test              # 18 tests; calls the real /usr/bin/ssh (offline, except the rollback test, which uses localhost)
+```
+
+`build.sh` refuses to ad-hoc sign, so login-item and notification permissions survive rebuilds.
+`NOTARIZE=1 NOTARY_PROFILE=<profile> ./build.sh` notarizes and staples, using a `notarytool store-credentials` keychain profile.
+`SIGN_IDENTITY="Developer ID Application: …"` picks a certificate when you have more than one.
+
+## What it checks
+
+| Rule | What it does |
+|---|---|
+| `ssh-kex` | `ssh -G` for `*` and every Host alias (including Included files). Fix: the line above, at the very top of `~/.ssh/config`, above every Host, Match and Include line. |
+| `curl-path` | Asks your login shell which `curl` a new Terminal uses, then reads `kex=` from `https://pq.cloudflareresearch.com/cdn-cgi/trace`. Fix: `brew install curl` if needed, plus a marked PATH line at the end of `~/.zshrc` (or `~/.bash_profile`). |
+| `git-https` | `git-remote-https` links Apple's `/usr/lib/libcurl`. Fix (only after `ssh-kex`, and only for hosts where your SSH key works): `url."git@host:".insteadOf "https://host/"`. |
+| `remote-login` | If Remote Login is on, offers *only* PQ algorithms to localhost. Stock macOS sshd accepts them, so usually no change is needed. The admin-password fix (a drop-in in `/etc/ssh/sshd_config.d/`) is offered only if the server refuses PQ, such as under the FIPS profile. |
+
+Rules are declarative data (`Sources/PQCore/RuleSpec.swift`): algorithms, hosts, lines and paths
+live in the catalog, and the engine implements one behavior per `kind`.
+
+## Safety
+
+- Nothing is written without consent. The review window shows the exact diff first. Auto-apply is off by default; when on, it covers only `ssh-kex`, and never re-applies a fix you undid, removed by hand, or that rolled back.
+- Every write: timestamped backup in `~/Library/Application Support/PQ Guard/Backups` (mode 600), temp file in the same folder, validation, then `rename(2)`. The original mode and owner are kept. Symlinked configs are written through, not replaced.
+- Validation: the candidate file is checked by `ssh -G` through a wrapper (`Include candidate` + `Include /etc/ssh/ssh_config`). The wrapper is needed because `ssh -F` alone skips the system config. If ssh rejects it, or PQ still isn't first, nothing is written.
+- The file is re-hashed right before the swap. If it changed after you reviewed it, the fix is refused.
+- Hosts with their own `KexAlgorithms` line are exempted with `Match originalhost *,!host` … `Match all`, never downgraded globally.
+- Live tests send no credentials: every auth method off, `IdentityAgent=none`, `ControlPath=none`, `BatchMode=yes`. Hosts that use ProxyJump/ProxyCommand are skipped.
+- Auto-rollback: if a host completed key exchange before the change and doesn't after, the backup is restored and you're notified.
+- Undo: if the file is unchanged since the fix, the backup is restored byte for byte. If you've edited it since, only PQ Guard's marked lines are removed.
+
+## Status in the menu
+
+Each row's badge says what's true and what to do: **Fixed** (PQ Guard's change, with Undo), **Post-quantum**,
+**Fix ready** (red; review and apply), **Needs setup** (amber; a step only you can do, e.g. adding your
+SSH key on GitHub, with a button that copies the key and opens the page), **After SSH fix**, **Not checked**.
+The menu bar icon is red only when a fix is ready, amber when something needs you, green otherwise.
+Git hosts you've never connected to over SSH (no known_hosts entry) don't count.
+
+## Live test hosts
+
+Hover a host in the live test and use the ⋯ menu: **Hide from live test** (Settings lists hidden hosts), or
+**Remove from SSH config…**, which reviews the exact lines, backs up, validates with `ssh -G`, and can be restored
+from Settings while the file is unchanged. Removing one name of a multi-name Host line keeps the others.
+
+## Watching
+
+Re-checks at launch/login, after a macOS build change (`kern.osversion`), on wake, every 6 hours,
+and on FSEvents in `~/.ssh` and `/etc/ssh` (which covers `crypto.conf` and `ssh_config.d/`). It notifies you
+when a check that was post-quantum stops being post-quantum.
+
+## CLI
+
+The app bundles `pqguard` (linked to `~/.local/bin/pqguard` by `build.sh`):
+
+```sh
+pqguard audit                      # exit 2 if anything is not post-quantum
+pqguard plan ssh-kex               # show the exact change
+pqguard fix ssh-kex --live         # review, apply, probe before/after, roll back on regression
+pqguard verify [--mine] [host…]    # live key-exchange test
+pqguard undo ssh-kex
+pqguard --config /tmp/copy --state-dir /tmp/st fix ssh-kex --yes --live   # rehearse on a copy
+```
+
+## Privacy
+
+No telemetry, accounts or analytics. Everything runs on your Mac. The only network connections are the
+ones you can see in the app:
+
+- SSH key-exchange tests to `github.com`, `gitlab.com`, `bitbucket.org` (and your own SSH hosts, if you turn
+  that on). Every login method is off, so no key or password is sent.
+- One HTTPS request to `https://pq.cloudflareresearch.com/cdn-cgi/trace` to see which TLS group curl negotiates.
+- `brew install curl`, only if you approve the curl fix.
+
+## Not built yet
+
+- Signed rule updates: the catalog is bundled and versioned, not downloaded.
+- Traffic scanner, binary scanner, keys/certificates scan, local PQ proxy. See [ROADMAP.md](ROADMAP.md).
+- Runtime monitors (Python, Node, Go, OpenSSL, browsers, VPNs), Homebrew upgrade prompts.
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE). Security reports: see [SECURITY.md](SECURITY.md).

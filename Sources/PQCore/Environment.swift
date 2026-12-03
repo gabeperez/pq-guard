@@ -1,0 +1,44 @@
+import Foundation
+
+public struct PQEnvironment: Sendable {
+    public var home: URL
+    /// The user SSH config PQ Guard reads and edits.
+    public var sshConfig: URL
+    /// Where state, backups and temp files live.
+    public var stateDir: URL
+    public var sshBinary = "/usr/bin/ssh"
+    public var systemSSHConfig = "/etc/ssh/ssh_config"
+
+    public var backupDir: URL { stateDir.appendingPathComponent("Backups", isDirectory: true) }
+    public var tmpDir: URL { stateDir.appendingPathComponent("tmp", isDirectory: true) }
+
+    public var defaultSSHConfig: URL { home.appendingPathComponent(".ssh/config") }
+
+    /// True when ssh reads `sshConfig` on its own (no -F needed to reproduce real behavior).
+    public var usesDefaultSSHConfig: Bool {
+        sshConfig.standardizedFileURL.path == defaultSSHConfig.standardizedFileURL.path
+    }
+
+    public init(home: URL, sshConfig: URL, stateDir: URL) {
+        self.home = home
+        self.sshConfig = sshConfig
+        self.stateDir = stateDir
+    }
+
+    public static func current(sshConfig: URL? = nil, stateDir: URL? = nil) -> PQEnvironment {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? home.appendingPathComponent("Library/Application Support")
+        return PQEnvironment(
+            home: home,
+            sshConfig: sshConfig ?? home.appendingPathComponent(".ssh/config"),
+            stateDir: stateDir ?? support.appendingPathComponent("PQ Guard", isDirectory: true)
+        )
+    }
+
+    public func ensureDirectories() throws {
+        for dir in [stateDir, backupDir, tmpDir] {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        }
+    }
+}

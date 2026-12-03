@@ -1,0 +1,152 @@
+import Foundation
+
+/// Asks /usr/bin/ssh itself what it would do, instead of re-implementing ssh_config semantics.
+public struct SSHInspector: Sendable {
+    public let env: PQEnvironment
+
+    public init(env: PQEnvironment) { self.env = env }
+
+    /// `ssh -F x` skips /etc/ssh/ssh_config, so a candidate or non-default file is checked
+    /// through a wrapper that includes it first and the system config second, which is the
+    /// order ssh uses for ~/.ssh/config.
+    func withConfigArgs<T>(_ config: URL?, _ body: ([String]) -> T) -> T {
+        let config = config ?? env.sshConfig
+        if config.standardizedFileURL.path == env.defaultSSHConfig.standardizedFileURL.path {
+            return body([])
+        }
+        try? env.ensureDirectories()
+        let wrapper = env.tmpDir.appendingPathComponent("wrapper-\(UUID().uuidString.prefix(8)).conf")
+        let text = "Include \"\(config.path)\"\nInclude \(env.systemSSHConfig)\n"
+        FileManager.default.createFile(atPath: wrapper.path, contents: Data(text.utf8), attributes: [.posixPermissions: 0o600])
+        defer { try? FileManager.default.removeItem(at: wrapper) }
+        return body(["-F", wrapper.path])
+    }
+
+    public struct Effective: Sendable {
+        public var ok: Bool
+        public var values: [String: String]
+        public var error: String
+        public var kex: [String] { values["kexalgorithms"]?.split(separator: ",").map(String.init) ?? [] }
+    }
+
+    /// `ssh -G host`: the fully resolved client config, without connecting.
+    public func effective(host: String, config: URL? = nil) -> Effective {
+        withConfigArgs(config) { extra in
+            let r = Shell.run(env.sshBinary, extra + ["-G", host], timeout: 15)
+            var values: [String: String] = [:]
+            for line in r.stdout.lineList {
+                guard let space = line.firstIndex(of: " ") else { continue }
+                let key = String(line[..<space])
+                if values[key] == nil { values[key] = String(line[line.index(after: space)...]) }
+            }
+            let error = r.stderr.lineList
+                .filter { !$0.contains("Pseudo-terminal") }
+                .joined(separator: "\n")
+            return Effective(ok: r.ok, values: values, error: error)
+        }
+    }
+
+    public func supportedKex() -> [String] {
+        Shell.run(env.sshBinary, ["-Q", "kex"]).stdout.lineList.map(String.init)
+    }
+
+    /// Hosts worth checking: "*" plus every concrete alias in the user config and the files it includes.
+    public func aliases(configText: String) -> [String] {
+        var out = ["*"]
+        for alias in SSHConfigText.hostAliases(configText) where !out.contains(alias) { out.append(alias) }
+        for alias in includedAliases(configText) where !out.contains(alias) { out.append(alias) }
+        return out
+    }
+
+    func includedAliases(_ text: String) -> [String] {
+        var out: [String] = []
+        let sshDir = env.sshConfig.deletingLastPathComponent().path
+        for pattern in SSHConfigText.includes(text) {
+            var p = pattern
+            if p.hasPrefix("~/") { p = env.home.path + p.dropFirst(1) }
+            if !p.hasPrefix("/") { p = sshDir + "/" + p }
+            for file in glob(p) {
+                guard let data = FileManager.default.contents(atPath: file) else { continue }
+                out += SSHConfigText.hostAliases(String(decoding: data, as: UTF8.self))
+            }
+        }
+        return out
+    }
+
+    func glob(_ pattern: String) -> [String] {
+        var g = glob_t()
+        defer { globfree(&g) }
+        guard Darwin.glob(pattern, 0, nil, &g) == 0 else { return [] }
+        return (0..<Int(g.gl_matchc)).compactMap { g.gl_pathv[$0].flatMap { String(cString: $0) } }
+    }
+
+    /// Live key-exchange check. Every authentication method, the agent and connection sharing
+    /// are switched off, so no key or password is ever offered. Key exchange happens before
+    /// authentication, so ssh still reports the algorithm, then fails to log in.
+    public func probe(host: String, config: URL? = nil, pqAlgorithms: Set<String>, extraOptions: [String] = [], timeout: TimeInterval = 12) -> ProbeResult {
+        let eff = effective(host: host, config: config)
+        if eff.values["proxyjump"] != nil || eff.values["proxycommand"] != nil {
+            return ProbeResult(host: host, kex: nil, isPQ: false, error: nil,
+                               skipped: "Uses a jump host or proxy command; skipped so nothing is sent to the jump host.")
+        }
+        let options = [
+            "BatchMode=yes", "PubkeyAuthentication=no", "PasswordAuthentication=no",
+            "KbdInteractiveAuthentication=no", "GSSAPIAuthentication=no", "HostbasedAuthentication=no",
+            "IdentityAgent=none", "UpdateHostKeys=no", "ConnectTimeout=6",
+            "ControlMaster=no", "ControlPath=none", "ClearAllForwardings=yes", "PermitLocalCommand=no",
+        ]
+        let r: ShellResult = withConfigArgs(config) { extra in
+            var args = extra + ["-v", "-T", "-n"]
+            for o in extraOptions + options { args += ["-o", o] }
+            args += [host, "true"]
+            return Shell.run(env.sshBinary, args, environment: Shell.baseEnvironment(keepAgent: false), timeout: timeout)
+        }
+        let text = r.stderr
+        let kex = Self.negotiatedKex(text)
+        var error: String?
+        if kex == nil {
+            if text.contains("Could not resolve hostname") { error = "Could not resolve the host name" }
+            else if text.contains("timed out") || r.timedOut { error = "Timed out" }
+            else if text.contains("Connection refused") { error = "Connection refused" }
+            else if text.contains("no matching key exchange method") { error = "No shared key exchange method" }
+            else if text.contains("No route to host") { error = "No route to host" }
+            else {
+                error = text.lineList.last { !$0.hasPrefix("debug") }.map(String.init) ?? "Failed (exit \(r.status))"
+            }
+        }
+        return ProbeResult(host: host, kex: kex, isPQ: kex.map(pqAlgorithms.contains) ?? false, error: error, skipped: nil)
+    }
+
+    /// The algorithm from `ssh -v` output. A failed negotiation logs "kex: algorithm: (no match)",
+    /// which must count as no key exchange, not as an algorithm.
+    public static func negotiatedKex(_ stderr: String) -> String? {
+        for line in stderr.lineList {
+            guard let range = line.range(of: "kex: algorithm: ") else { continue }
+            let value = String(line[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            return value.hasPrefix("(") || value.isEmpty ? nil : value
+        }
+        return nil
+    }
+
+    public func probeAll(_ hosts: [String], config: URL? = nil, pqAlgorithms: Set<String>) -> [ProbeResult] {
+        let results = UnsafeMutableBufferPointer<ProbeResult?>.allocate(capacity: hosts.count)
+        results.initialize(repeating: nil)
+        defer { results.deallocate() }
+        DispatchQueue.concurrentPerform(iterations: hosts.count) { i in
+            results[i] = probe(host: hosts[i], config: config, pqAlgorithms: pqAlgorithms)
+        }
+        return results.compactMap { $0 }
+    }
+
+    /// Where Apple's classical preference comes from, for the explanation shown to the user.
+    public func systemPreferenceSource() -> String? {
+        let path = "/etc/ssh/crypto.conf"
+        let link = try? FileManager.default.destinationOfSymbolicLink(atPath: path)
+        guard let data = FileManager.default.contents(atPath: path) else { return nil }
+        let line = String(decoding: data, as: UTF8.self).lineList
+            .first { $0.trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("kexalgorithms") }
+        guard let line else { return nil }
+        let via = link.map { " (links to \($0))" } ?? ""
+        return "Apple's \(path)\(via) sets: \(line.trimmingCharacters(in: .whitespaces))"
+    }
+}

@@ -1,0 +1,97 @@
+import Foundation
+
+public struct ShellResult: Sendable {
+    public let status: Int32
+    public let stdout: String
+    public let stderr: String
+    public let timedOut: Bool
+    public var ok: Bool { status == 0 && !timedOut }
+    public var combined: String { stdout + stderr }
+}
+
+private final class Flag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+    func set() { lock.lock(); value = true; lock.unlock() }
+    var isSet: Bool { lock.lock(); defer { lock.unlock() }; return value }
+}
+
+private final class DataBox: @unchecked Sendable {
+    var data = Data()
+}
+
+public enum Shell {
+    /// A GUI app starts with almost no PATH, so give child processes a predictable one.
+    public static let basePath = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+
+    public static func baseEnvironment(keepAgent: Bool = false) -> [String: String] {
+        let inherited = ProcessInfo.processInfo.environment
+        var env: [String: String] = ["PATH": basePath, "LANG": "en_US.UTF-8", "TERM": "dumb"]
+        var keys = ["HOME", "USER", "LOGNAME", "TMPDIR"]
+        if keepAgent { keys.append("SSH_AUTH_SOCK") }
+        for key in keys { if let v = inherited[key] { env[key] = v } }
+        if env["HOME"] == nil { env["HOME"] = NSHomeDirectory() }
+        if env["USER"] == nil { env["USER"] = NSUserName() }
+        return env
+    }
+
+    @discardableResult
+    public static func run(
+        _ executable: String,
+        _ arguments: [String],
+        environment: [String: String]? = nil,
+        timeout: TimeInterval = 30
+    ) -> ShellResult {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: executable)
+        process.arguments = arguments
+        process.environment = environment ?? baseEnvironment()
+        process.standardInput = FileHandle.nullDevice
+        let out = Pipe(), err = Pipe()
+        process.standardOutput = out
+        process.standardError = err
+
+        do { try process.run() } catch {
+            return ShellResult(status: -1, stdout: "", stderr: "Could not run \(executable): \(error.localizedDescription)", timedOut: false)
+        }
+
+        let outBox = DataBox(), errBox = DataBox()
+        let group = DispatchGroup()
+        group.enter()
+        DispatchQueue.global().async { outBox.data = out.fileHandleForReading.readDataToEndOfFile(); group.leave() }
+        group.enter()
+        DispatchQueue.global().async { errBox.data = err.fileHandleForReading.readDataToEndOfFile(); group.leave() }
+
+        let timedOut = Flag()
+        let killer = DispatchWorkItem {
+            guard process.isRunning else { return }
+            timedOut.set()
+            process.terminate()
+            let pid = process.processIdentifier
+            DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
+                if process.isRunning { kill(pid, SIGKILL) }
+            }
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: killer)
+        process.waitUntilExit()
+        killer.cancel()
+        // A grandchild can keep the pipes open after the child exits; don't wait on it forever.
+        _ = group.wait(timeout: .now() + 3)
+
+        return ShellResult(
+            status: process.terminationStatus,
+            stdout: String(decoding: outBox.data, as: UTF8.self),
+            stderr: String(decoding: errBox.data, as: UTF8.self),
+            timedOut: timedOut.isSet
+        )
+    }
+}
+
+extension String {
+    /// Splits on LF, CRLF or CR. ssh's debug output uses CRLF, and Swift treats "\r\n" as a
+    /// single Character, so `split(separator: "\n")` would leave it as one line.
+    public var lineList: [Substring] {
+        replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+            .split(separator: "\n")
+    }
+}

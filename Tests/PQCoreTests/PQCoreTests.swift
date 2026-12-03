@@ -1,0 +1,256 @@
+import Foundation
+import Testing
+@testable import PQCore
+
+/// Each test gets its own folder with an ssh config and a state dir. These tests call the real
+/// /usr/bin/ssh (offline: ssh -G only), so they exercise the same parser ssh uses.
+struct Sandbox {
+    let dir: URL
+    let config: URL
+    let engine: Engine
+
+    init(config text: String?) throws {
+        dir = FileManager.default.temporaryDirectory.appendingPathComponent("pqguard-tests-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        config = dir.appendingPathComponent("config")
+        if let text {
+            FileManager.default.createFile(atPath: config.path, contents: Data(text.utf8), attributes: [.posixPermissions: 0o600])
+        }
+        let env = PQEnvironment(home: FileManager.default.homeDirectoryForCurrentUser, sshConfig: config, stateDir: dir.appendingPathComponent("state"))
+        engine = Engine(env: env)
+    }
+
+    var text: String { (try? String(contentsOf: config, encoding: .utf8)) ?? "" }
+    var bytes: Data? { FileManager.default.contents(atPath: config.path) }
+    func ssh() -> SSHCheck { SSHCheck(engine: engine) }
+}
+
+struct SSHCheck {
+    let engine: Engine
+    var result: CheckResult { engine.audit(only: ["ssh-kex"]).first! }
+    func firstKex(_ host: String) -> String? { SSHInspector(env: engine.env).effective(host: host).kex.first }
+}
+
+let sample = """
+# my hosts
+Host box
+    HostName 192.0.2.5
+    User me
+
+Host other
+    HostName other.example.com
+"""
+
+@Suite struct ParsingTests {
+    @Test func aliasesSkipWildcardsAndNegations() {
+        let text = "Host a b *.corp !c\nHost=d\n  Host e # comment\nMatch host x\n"
+        #expect(SSHConfigText.hostAliases(text) == ["a", "b", "d", "e"])
+    }
+
+    @Test func pinnedHostsComeFromHostBlocksOnly() {
+        let text = "Host legacy old\n KexAlgorithms diffie-hellman-group14-sha256\nHost fine\n User x\nMatch host m\n KexAlgorithms curve25519-sha256\n"
+        let p = SSHConfigText.pinnedKexHosts(text)
+        #expect(p.hosts == ["legacy", "old"])
+        #expect(p.inMatchBlock)
+    }
+
+    @Test func insertAndRemoveRoundTrip() {
+        for original in [sample, sample + "\n", "", "Host x\r\n  User y\r\n"] {
+            let block = SSHConfigText.makeBlock(directive: "KexAlgorithms ^x", exemptHosts: [], date: "2026-12-03")
+            let edited = SSHConfigText.insert(block: block, into: original)
+            #expect(edited.hasPrefix(SSHConfigText.beginMarker))
+            #expect(SSHConfigText.removeBlock(from: edited) == original || (original.isEmpty && SSHConfigText.removeBlock(from: edited) == ""))
+        }
+    }
+}
+
+@Suite(.serialized) struct SSHRuleTests {
+    @Test func fixThenUndoIsByteIdentical() throws {
+        let box = try Sandbox(config: sample)
+        let original = box.bytes
+        #expect(box.ssh().result.status == .notPQ)
+        #expect(box.ssh().result.fix == .available)
+
+        let plan = try box.engine.plan("ssh-kex")
+        let report = try box.engine.apply(plan)
+        #expect(report.backupPath != nil)
+        #expect(FileManager.default.contents(atPath: report.backupPath!) == original)
+        #expect(box.ssh().firstKex("*") == "mlkem768x25519-sha256")
+        #expect(box.ssh().firstKex("box") == "mlkem768x25519-sha256")
+        #expect(box.ssh().result.status == .pq)
+        let mode = try FileManager.default.attributesOfItem(atPath: box.config.path)[.posixPermissions] as? Int
+        #expect(mode == 0o600)
+
+        let undo = try box.engine.undo("ssh-kex")
+        #expect(undo.mode == .restoredBackup)
+        #expect(undo.byteIdentical == true)
+        #expect(box.bytes == original)
+        #expect(box.ssh().result.status == .notPQ)
+    }
+
+    @Test func corruptedConfigWritesNothing() throws {
+        let broken = sample + "\nThisIsNotAnOption yes\n"
+        let box = try Sandbox(config: broken)
+        let before = box.bytes
+        #expect(box.ssh().result.status == .unknown)  // ssh -G fails; no fix is offered
+        let plan = try box.engine.plan("ssh-kex")
+        #expect(throws: PQError.self) { try box.engine.apply(plan) }
+        #expect(box.bytes == before)
+        #expect(box.engine.state.record("ssh-kex") == nil)
+        let leftovers = try FileManager.default.contentsOfDirectory(atPath: box.dir.path).filter { $0.contains("pq-guard") }
+        #expect(leftovers.isEmpty)
+    }
+
+    @Test func handEditAfterFixKeepsUserEdits() throws {
+        let box = try Sandbox(config: sample)
+        _ = try box.engine.apply(try box.engine.plan("ssh-kex"))
+        let edited = box.text + "\nHost added-later\n    User someone\n"
+        try edited.write(to: box.config, atomically: true, encoding: .utf8)
+
+        #expect(box.ssh().result.status == .pq)
+        let undo = try box.engine.undo("ssh-kex")
+        #expect(undo.mode == .removedBlock)
+        #expect(box.text.contains("Host added-later"))
+        #expect(!SSHConfigText.containsBlock(box.text))
+        #expect(box.text == sample + "\nHost added-later\n    User someone\n")
+    }
+
+    @Test func fileChangedBetweenReviewAndApplyIsRefused() throws {
+        let box = try Sandbox(config: sample)
+        let plan = try box.engine.plan("ssh-kex")
+        try (sample + "\n# edited meanwhile\n").write(to: box.config, atomically: true, encoding: .utf8)
+        #expect(throws: PQError.self) { try box.engine.apply(plan) }
+        #expect(box.text == sample + "\n# edited meanwhile\n")
+    }
+
+    @Test func blockGoesAboveIncludes() throws {
+        let box = try Sandbox(config: "Include ~/.orbstack/ssh/config-that-does-not-exist\n" + sample)
+        _ = try box.engine.apply(try box.engine.plan("ssh-kex"))
+        let lines = box.text.components(separatedBy: "\n")
+        let kexLine = lines.firstIndex { $0.hasPrefix("KexAlgorithms") }!
+        let includeLine = lines.firstIndex { $0.hasPrefix("Include") }!
+        #expect(kexLine < includeLine)
+    }
+
+    @Test func pinnedHostKeepsItsOwnSetting() throws {
+        let text = sample + "\nHost legacy\n    HostName old.example.com\n    KexAlgorithms diffie-hellman-group14-sha256\n"
+        let box = try Sandbox(config: text)
+        _ = try box.engine.apply(try box.engine.plan("ssh-kex"))
+        #expect(box.ssh().firstKex("*") == "mlkem768x25519-sha256")
+        #expect(box.ssh().firstKex("box") == "mlkem768x25519-sha256")
+        #expect(box.ssh().firstKex("legacy") == "diffie-hellman-group14-sha256")
+        // Top-level lines the user had stay global: "Match all" closes PQ Guard's block.
+        let undo = try box.engine.undo("ssh-kex")
+        #expect(undo.byteIdentical == true)
+    }
+
+    @Test func missingConfigIsCreatedAndUndoRemovesIt() throws {
+        let box = try Sandbox(config: nil)
+        _ = try box.engine.apply(try box.engine.plan("ssh-kex"))
+        #expect(box.ssh().firstKex("*") == "mlkem768x25519-sha256")
+        let undo = try box.engine.undo("ssh-kex")
+        #expect(undo.mode == .restoredBackup)
+        #expect(!FileManager.default.fileExists(atPath: box.config.path))
+    }
+
+    @Test func symlinkedConfigIsWrittenThrough() throws {
+        let box = try Sandbox(config: nil)
+        let real = box.dir.appendingPathComponent("dotfiles-ssh-config")
+        FileManager.default.createFile(atPath: real.path, contents: Data(sample.utf8), attributes: [.posixPermissions: 0o600])
+        try FileManager.default.createSymbolicLink(at: box.config, withDestinationURL: real)
+        _ = try box.engine.apply(try box.engine.plan("ssh-kex"))
+        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: box.config.path) == real.path)
+        #expect(SSHConfigText.containsBlock(try String(contentsOf: real, encoding: .utf8)))
+        _ = try box.engine.undo("ssh-kex")
+        #expect(try String(contentsOf: real, encoding: .utf8) == sample)
+    }
+
+    @Test func removedByHandIsReportedNotReapplied() throws {
+        let box = try Sandbox(config: sample)
+        _ = try box.engine.apply(try box.engine.plan("ssh-kex"))
+        try SSHConfigText.removeBlock(from: box.text)!.write(to: box.config, atomically: true, encoding: .utf8)
+        let r = box.ssh().result
+        #expect(r.status == .notPQ)
+        #expect(r.fixNote?.contains("removed") == true)
+        #expect(try box.engine.undo("ssh-kex").mode == .nothingToUndo)
+    }
+}
+
+@Suite struct RollbackTests {
+    /// Needs Remote Login on. A test-only catalog makes the "fix" offer only an algorithm that
+    /// sshd refuses, so a host that connected before fails after, and the engine must roll back.
+    @Test(.enabled(if: Shell.run("/usr/bin/nc", ["-z", "-G", "2", "127.0.0.1", "22"]).ok))
+    func regressionTriggersRollback() throws {
+        var catalog = RuleCatalog.bundled()
+        catalog.rules[0].directive = "KexAlgorithms diffie-hellman-group1-sha1"
+        catalog.rules[0].pqAlgorithms = ["diffie-hellman-group1-sha1"]
+        let box = try Sandbox(config: sample + "\nHost loop\n    HostName 127.0.0.1\n")
+        let engine = Engine(env: box.engine.env, catalog: catalog)
+        let original = box.bytes
+
+        let report = try engine.apply(try engine.plan("ssh-kex"), liveHosts: ["loop"])
+        #expect(report.before.first?.reachedKex == true)
+        #expect(report.after.first?.reachedKex == false)
+        #expect(report.rolledBack)
+        #expect(report.regressions == ["loop"])
+        #expect(box.bytes == original)
+        #expect(engine.state.record("ssh-kex") == nil)
+    }
+}
+
+@Suite struct ProbeParsingTests {
+    @Test func noMatchIsNotAnAlgorithm() {
+        #expect(SSHInspector.negotiatedKex("debug1: kex: algorithm: (no match)\r\nUnable to negotiate") == nil)
+        #expect(SSHInspector.negotiatedKex("debug1: x\r\ndebug1: kex: algorithm: mlkem768x25519-sha256\r\ndebug1: y") == "mlkem768x25519-sha256")
+    }
+}
+
+@Suite struct HostRemovalTests {
+    let config = """
+    # header
+    Host keep
+        HostName 192.0.2.10
+
+    Host gone
+        HostName 198.51.100.8
+        User x
+    # Renamed from old -> new; aliases kept
+    Host new old older
+        HostName new.example
+    """
+
+    @Test func removesWholeBlockButKeepsNextBlocksComment() {
+        let r = SSHConfigText.removeAliases(["gone"], from: config)
+        #expect(!r.text.contains("198.51.100.8"))
+        #expect(r.text.contains("# Renamed from old -> new"))
+        #expect(r.text.contains("Host keep"))
+        #expect(r.removed == ["gone"])
+    }
+
+    @Test func removesOneAliasFromSharedLine() {
+        let r = SSHConfigText.removeAliases(["old"], from: config)
+        #expect(r.text.contains("Host new older\n    HostName new.example"))
+        #expect(r.preview == ["- Host new old older", "+ Host new older"])
+    }
+
+    @Test func removeApplyAndRestoreThroughEngine() throws {
+        let box = try Sandbox(config: config)
+        let original = box.bytes
+        let plan = try box.engine.planHostRemoval(["gone", "older"])
+        _ = try box.engine.apply(plan)
+        #expect(!box.text.contains("Host gone"))
+        #expect(SSHConfigText.hostAliases(box.text) == ["keep", "new", "old"])
+        #expect(try box.engine.undoHostRemoval().byteIdentical == true)
+        #expect(box.bytes == original)
+    }
+
+    @Test func realConfigCopyStaysValid() throws {
+        guard let data = FileManager.default.contents(atPath: NSHomeDirectory() + "/.ssh/config") else { return }
+        let box = try Sandbox(config: String(decoding: data, as: UTF8.self))
+        let aliases = SSHConfigText.hostAliases(box.text)
+        guard aliases.count > 1 else { return }
+        _ = try box.engine.apply(try box.engine.planHostRemoval([aliases[0]]))
+        #expect(SSHConfigText.hostAliases(box.text) == Array(aliases.dropFirst()))
+        #expect(SSHInspector(env: box.engine.env).effective(host: "*").ok)
+    }
+}
