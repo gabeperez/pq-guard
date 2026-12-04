@@ -10,15 +10,22 @@ public final class RemoteLoginRule: PQRule, @unchecked Sendable {
     var dropIn: String { spec.dropInPath ?? "/etc/ssh/sshd_config.d/000-pq-guard.conf" }
     var pqList: [String] { spec.pqAlgorithms ?? ["mlkem768x25519-sha256"] }
 
+    /// sshd ships with the same OpenSSH as the client, so `ssh -Q kex` tells what it can offer.
+    func supported(_ env: PQEnvironment) -> Set<String> { Set(SSHInspector(env: env).supportedKex()) }
+
     func remoteLoginOn() -> Bool {
         Shell.run("/usr/bin/nc", ["-z", "-G", "2", "127.0.0.1", "22"], timeout: 5).ok
     }
 
     /// Offers only post-quantum algorithms to localhost, with no config, keys or known_hosts writes.
-    func serverAcceptsPQ() -> ProbeResult {
+    func serverAcceptsPQ(_ env: PQEnvironment) -> ProbeResult {
+        let usable = pqList.filter(supported(env).contains)
+        guard !usable.isEmpty else {
+            return ProbeResult(host: "localhost", kex: nil, isPQ: false, error: "No post-quantum key exchange in this OpenSSH", skipped: nil)
+        }
         let r = Shell.run("/usr/bin/ssh", [
             "-F", "/dev/null", "-v", "-T", "-n",
-            "-o", "KexAlgorithms=\(pqList.joined(separator: ","))",
+            "-o", "KexAlgorithms=\(usable.joined(separator: ","))",
             "-o", "BatchMode=yes", "-o", "PubkeyAuthentication=no", "-o", "PasswordAuthentication=no",
             "-o", "KbdInteractiveAuthentication=no", "-o", "GSSAPIAuthentication=no", "-o", "IdentityAgent=none",
             "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "GlobalKnownHostsFile=/dev/null",
@@ -36,7 +43,7 @@ public final class RemoteLoginRule: PQRule, @unchecked Sendable {
             result.summary = "Remote Login is off"
             return result
         }
-        let probe = serverAcceptsPQ()
+        let probe = serverAcceptsPQ(ctx.env)
         if probe.isPQ {
             result.status = .pq
             result.summary = "Accepts \(probe.kex ?? "post-quantum") when a client asks"
@@ -48,6 +55,10 @@ public final class RemoteLoginRule: PQRule, @unchecked Sendable {
             result.summary = "Refuses post-quantum key exchange"
             result.details = ["The server's crypto profile leaves out the post-quantum algorithms."]
             result.fix = .adminRequired
+        } else if probe.error == "No post-quantum key exchange in this OpenSSH" {
+            result.status = .notPQ
+            result.summary = "This Mac's OpenSSH has no post-quantum key exchange"
+            result.fixNote = "A macOS update adds it."
         } else {
             result.status = .unknown
             result.summary = "Couldn't test the local SSH server"
@@ -56,7 +67,10 @@ public final class RemoteLoginRule: PQRule, @unchecked Sendable {
     }
 
     public func plan(_ ctx: RuleContext) throws -> FixPlan {
-        let content = ["# PQ Guard: post-quantum key exchange for Remote Login (added \(Dates.day())). Undo in PQ Guard.", spec.directive ?? ""]
+        guard let line = SSHConfigText.directive(spec.directive ?? "", keepingOnly: supported(ctx.env)) else {
+            throw PQError.notApplicable("This Mac's OpenSSH has no post-quantum key exchange yet. A macOS update adds it.")
+        }
+        let content = ["# PQ Guard: post-quantum key exchange for Remote Login (added \(Dates.day())). Undo in PQ Guard.", line]
         return FixPlan(
             ruleId: spec.id,
             title: "Let this Mac's SSH server use post-quantum key exchange",

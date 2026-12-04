@@ -10,7 +10,7 @@ it safely after you approve each change. Free and open source.
 ## Install
 
 Download the latest `PQ-Guard-<version>.dmg` from [Releases](https://github.com/gabeperez/pq-guard/releases/latest),
-open it and drag PQ Guard into Applications. It needs macOS 26 or later. The app is signed with a Developer ID
+open it and drag PQ Guard into Applications. It needs macOS 15 (Sequoia) or later; some checks need macOS 26 to pass, and the app says so. The app is signed with a Developer ID
 and notarized by Apple, and it updates itself (you can turn on automatic installs in Settings).
 
 On first launch a setup guide scans the Mac, shows each fix with the exact lines it would change, applies the

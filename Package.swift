@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "PQGuard",
-    platforms: [.macOS("26.0")],
+    platforms: [.macOS(.v15)],
     products: [
         .executable(name: "pqguard", targets: ["pqguard"]),
         .executable(name: "PQGuardApp", targets: ["PQGuardApp"]),

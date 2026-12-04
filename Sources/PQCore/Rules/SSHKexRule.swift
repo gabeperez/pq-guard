@@ -5,6 +5,11 @@ import Foundation
 public final class SSHKexRule: PQRule, @unchecked Sendable {
     public let spec: RuleSpec
     var directive: String { spec.directive ?? "" }
+
+    /// The fix line, trimmed to what the installed ssh supports. Nil when it has no post-quantum algorithm.
+    func usableDirective(_ ctx: RuleContext) -> String? {
+        SSHConfigText.directive(directive, keepingOnly: Set(ctx.inspector.supportedKex()))
+    }
     public var pqSet: Set<String> { Set(spec.pqAlgorithms ?? []) }
 
     public init(spec: RuleSpec) { self.spec = spec }
@@ -59,7 +64,9 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
         if result.canUndo && !blockPresent {
             result.fixNote = "PQ Guard's lines were removed from ~/.ssh/config by hand. PQ Guard won't add them back on its own."
         }
-        if result.status != .pq && !blockPresent {
+        if result.status != .pq && !blockPresent && usableDirective(ctx) == nil {
+            result.fixNote = "This Mac's OpenSSH has no post-quantum key exchange yet. A macOS update adds it."
+        } else if result.status != .pq && !blockPresent {
             result.fix = .available
         } else if result.status != .pq && blockPresent {
             result.fixNote = "PQ Guard's line is present but something earlier in the config overrides it."
@@ -73,6 +80,9 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
             throw PQError.notApplicable("~/.ssh/config already has PQ Guard's line.")
         }
         let pinned = SSHConfigText.pinnedKexHosts(text)
+        guard let directive = usableDirective(ctx) else {
+            throw PQError.notApplicable("This Mac's OpenSSH has no post-quantum key exchange yet. A macOS update adds it.")
+        }
         let block = SSHConfigText.makeBlock(directive: directive, exemptHosts: pinned.hosts, date: Dates.day())
         let target = (try? SafeFile.resolveTarget(ctx.env.sshConfig)) ?? ctx.env.sshConfig
 

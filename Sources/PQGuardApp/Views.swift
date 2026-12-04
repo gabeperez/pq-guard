@@ -248,10 +248,10 @@ struct NextStepButton: View {
             Spacer()
             if check.fix == .needsSetup, let action = check.setup {
                 Button(action.label) { model.performSetup(check) }
-                    .buttonStyle(.glassProminent).tint(.orange).controlSize(.regular)
+                    .prominentButtonStyle().tint(.orange).controlSize(.regular)
             } else {
                 Button("Review…") { model.beginReview(check.id); open("review") }
-                    .buttonStyle(.glassProminent).tint(.green).controlSize(.regular)
+                    .prominentButtonStyle().tint(.green).controlSize(.regular)
             }
         }
         .padding(10)
@@ -689,5 +689,12 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .frame(width: 480)
         .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+extension View {
+    /// Liquid Glass on macOS 26 and later, the standard prominent button on macOS 15.
+    @ViewBuilder func prominentButtonStyle() -> some View {
+        if #available(macOS 26.0, *) { buttonStyle(.glassProminent) } else { buttonStyle(.borderedProminent) }
     }
 }

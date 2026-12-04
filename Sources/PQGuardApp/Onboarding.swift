@@ -307,7 +307,7 @@ struct OnboardingView: View {
             Button(primaryTitle) {
                 if flow.step == .done { app.finishOnboarding(); dismissWindow(id: "onboarding") } else { flow.next() }
             }
-            .buttonStyle(.glassProminent)
+            .prominentButtonStyle()
             .tint(.green)
             .controlSize(.large)
             // On the Fixes step this button applies changes, so it takes a click, not Return.

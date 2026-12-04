@@ -62,7 +62,7 @@ cp "$DMG" "$STAGE/appcast/"
     --link "https://github.com/gabeperez/pq-guard" \
     --maximum-deltas 0 \
     -o dist/appcast.xml "$STAGE/appcast"
-for want in "sparkle:version>$BUILD<" "sparkle:shortVersionString>$VERSION<" "sparkle:minimumSystemVersion>26.0<" \
+for want in "sparkle:version>$BUILD<" "sparkle:shortVersionString>$VERSION<" "sparkle:minimumSystemVersion>15.0<" \
             "releases/download/v$VERSION/$(basename "$DMG")" "sparkle:edSignature="; do
     grep -q "$want" dist/appcast.xml || { echo "✗ appcast.xml is missing $want" >&2; exit 1; }
 done

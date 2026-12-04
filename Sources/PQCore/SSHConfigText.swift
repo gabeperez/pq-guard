@@ -95,6 +95,18 @@ public enum SSHConfigText {
         return nil
     }
 
+    /// Keeps only the algorithms this Mac's OpenSSH knows, so the line never breaks an older ssh
+    /// (macOS 15 may ship OpenSSH without mlkem768x25519-sha256). Nil when none are left.
+    public static func directive(_ directive: String, keepingOnly supported: Set<String>) -> String? {
+        let parts = directive.split(separator: " ", maxSplits: 1).map(String.init)
+        guard parts.count == 2 else { return nil }
+        var list = Substring(parts[1])
+        var prefix = ""
+        if let c = list.first, "^+-".contains(c) { prefix = String(c); list = list.dropFirst() }
+        let kept = list.split(separator: ",").map(String.init).filter(supported.contains)
+        return kept.isEmpty ? nil : "\(parts[0]) \(prefix)\(kept.joined(separator: ","))"
+    }
+
     public static func containsBlock(_ text: String) -> Bool {
         text.components(separatedBy: "\n").contains { $0.hasPrefix(beginMarker) }
     }
