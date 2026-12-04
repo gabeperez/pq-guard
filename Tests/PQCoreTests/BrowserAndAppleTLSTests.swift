@@ -147,7 +147,7 @@ struct FakeMac {
             BrowserFinding(name: "Arc", status: .unknown, lines: ["c"], advice: nil),
         ], spec: browserSpec)
         #expect(mixed.status == .notPQ)
-        #expect(mixed.summary == "Not post-quantum: Firefox")
+        #expect(mixed.summary == "Not quantum-secure: Firefox")
         #expect(mixed.details == ["a", "b", "c"])
         #expect(mixed.fixNote == "Update Firefox.")
         #expect(mixed.fix == .none)

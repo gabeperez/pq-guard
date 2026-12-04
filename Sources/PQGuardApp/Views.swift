@@ -52,7 +52,7 @@ enum RowState {
     var label: String {
         switch self {
         case .fixed: return "Fixed"
-        case .postQuantum: return "Post-quantum"
+        case .postQuantum: return "Quantum-secure"
         case .ok: return "OK"
         case .fixReady: return "Fix ready"
         case .needsSetup: return "Needs setup"
@@ -181,7 +181,7 @@ struct SummaryHeader: View {
     var headline: String {
         if model.checks.isEmpty { return "Checking this Mac…" }
         let total = model.checks.count, ok = model.protectedCount
-        if ok == total { return "This Mac is post-quantum" }
+        if ok == total { return "This Mac is quantum-secure" }
         if let next = model.nextStep, next.fix == .available || next.fix == .adminRequired {
             let n = model.checks.filter { $0.fix == .available || $0.fix == .adminRequired }.count
             return n == 1 ? "1 fix ready" : "\(n) fixes ready"
@@ -377,7 +377,7 @@ struct LiveTestSection: View {
         let reached = model.liveResults.filter(\.reachedKex)
         let pq = reached.filter(\.isPQ).count
         let unreachable = model.liveResults.count - reached.count
-        return "\(pq) of \(reached.count) reachable hosts post-quantum" + (unreachable > 0 ? " · \(unreachable) unreachable" : "")
+        return "\(pq) of \(reached.count) reachable hosts quantum-secure" + (unreachable > 0 ? " · \(unreachable) unreachable" : "")
     }
 
     var body: some View {

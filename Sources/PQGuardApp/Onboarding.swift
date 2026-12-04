@@ -414,7 +414,7 @@ struct WelcomeStep: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             StepHeader(
-                title: "Make this Mac post-quantum",
+                title: "Make this Mac quantum-secure",
                 subtitle: "Encrypted traffic recorded today could be decrypted later by a quantum computer. Newer key exchange (ML-KEM) closes that gap, and most of it is already installed on your Mac but switched off or unused."
             )
             VStack(alignment: .leading, spacing: 16) {
@@ -469,7 +469,7 @@ struct ScanStep: View {
 
     var scanHeadline: String {
         let gaps = flow.before.filter { $0.status > .info }.count
-        return gaps == 0 ? "Everything checked is post-quantum" : "\(gaps) of \(flow.before.count) areas aren't post-quantum"
+        return gaps == 0 ? "Everything checked is quantum-secure" : "\(gaps) of \(flow.before.count) areas aren't quantum-secure"
     }
 }
 
@@ -760,7 +760,7 @@ struct ProtectStep: View {
                 }
                 Divider()
                 SettingRow(title: "Notify me about regressions",
-                           detail: "One notification when something that was post-quantum stops being post-quantum.") {
+                           detail: "One notification when something stops being quantum-secure.") {
                     switch flow.notificationsAllowed {
                     case true?: Label("On", systemImage: "checkmark").foregroundStyle(.green)
                     case false?: Button("Open Settings") {
@@ -806,7 +806,7 @@ struct DoneStep: View {
         let remaining = flow.current.filter { $0.status > .info }
         VStack(alignment: .leading, spacing: 0) {
             StepHeader(
-                title: remaining.isEmpty ? "This Mac is post-quantum" : "Nearly there",
+                title: remaining.isEmpty ? "This Mac is quantum-secure" : "Nearly there",
                 subtitle: remaining.isEmpty
                     ? "Every area PQ Guard checks now prefers post-quantum key exchange."
                     : "What's left is listed below. The menu bar icon shows it, and you can finish any time."

@@ -175,7 +175,7 @@ public final class GitHTTPSRule: PQRule, @unchecked Sendable {
         if pending.allSatisfy(classicalSSH.contains) {
             let names = pending.map { Self.keyPages[$0]?.0 ?? $0 }.joined(separator: ", ")
             result.status = .notPQ
-            result.summary = "\(names) clones go over SSH, but SSH isn't post-quantum yet"
+            result.summary = "\(names) clones go over SSH, but SSH isn't quantum-secure yet"
             if sshPQ {
                 result.fixNote = "~/.ssh/config sets its own classical KexAlgorithms for \(pending.joined(separator: ", ")). PQ Guard leaves that line alone."
             } else {
@@ -188,7 +188,7 @@ public final class GitHTTPSRule: PQRule, @unchecked Sendable {
         guard sshPQ else {
             result.summary = "HTTPS clones use classical TLS"
             result.fix = .needsPrerequisite
-            result.fixNote = "Fix SSH key exchange first. Routing git through SSH only helps once SSH is post-quantum."
+            result.fixNote = "Fix SSH key exchange first. Routing git through SSH only helps once SSH is quantum-secure."
             return result
         }
         let ready = pending.filter { access[$0] == .works && !classicalSSH.contains($0) }

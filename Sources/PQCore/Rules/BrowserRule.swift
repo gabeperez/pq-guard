@@ -187,9 +187,9 @@ public enum BrowserChecks {
         case .unknown:
             r.summary = "Couldn't tell for \(names(.unknown))"
         case .warning:
-            r.summary = "Partly post-quantum: \(names(.warning))"
+            r.summary = "Partly quantum-secure: \(names(.warning))"
         case .notPQ:
-            r.summary = "Not post-quantum: \(names(.notPQ))"
+            r.summary = "Not quantum-secure: \(names(.notPQ))"
         }
         let advice = findings.compactMap(\.advice)
         if !advice.isEmpty { r.fixNote = advice.joined(separator: " ") }

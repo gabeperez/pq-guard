@@ -38,11 +38,11 @@ public enum CheckStatus: Int, Codable, Sendable, Comparable {
 
     public var label: String {
         switch self {
-        case .pq: return "Post-quantum"
+        case .pq: return "Quantum-secure"
         case .info: return "OK"
         case .unknown: return "Not checked"
-        case .warning: return "Partly post-quantum"
-        case .notPQ: return "Not post-quantum"
+        case .warning: return "Partly quantum-secure"
+        case .notPQ: return "Not quantum-secure"
         }
     }
 }

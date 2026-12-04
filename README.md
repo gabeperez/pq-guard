@@ -105,7 +105,7 @@ live in the catalog, and the engine implements one behavior per `kind`.
 
 ## Status in the menu
 
-Each row's badge says what's true and what to do: **Fixed** (PQ Guard's change, with Undo), **Post-quantum**,
+Each row's badge says what's true and what to do: **Fixed** (PQ Guard's change, with Undo), **Quantum-secure**,
 **Fix ready** (red; review and apply), **Needs setup** (amber; a step only you can do, e.g. adding your
 SSH key on GitHub, with a button that copies the key and opens the page), **After SSH fix**, **Not checked**.
 The menu bar icon is red only when a fix is ready, amber when something needs you, green otherwise.
@@ -121,14 +121,14 @@ from Settings while the file is unchanged. Removing one name of a multi-name Hos
 
 Re-checks at launch/login, after a macOS build change (`kern.osversion`), on wake, every 6 hours,
 and on FSEvents in `~/.ssh` and `/etc/ssh` (which covers `crypto.conf` and `ssh_config.d/`). It notifies you
-when a check that was post-quantum stops being post-quantum.
+when a check stops being quantum-secure.
 
 ## CLI
 
 The app bundles `pqguard` (linked to `~/.local/bin/pqguard` by `build.sh`):
 
 ```sh
-pqguard audit                      # exit 2 if anything is not post-quantum
+pqguard audit                      # exit 2 if anything is not quantum-secure
 pqguard plan ssh-kex               # show the exact change
 pqguard fix ssh-kex --live         # review, apply, probe before/after, roll back on regression
 pqguard verify [--mine] [host…]    # live key-exchange test
@@ -147,7 +147,7 @@ ones you can see in the app:
 - SSH key-exchange tests to `github.com`, `gitlab.com`, `bitbucket.org` (and your own SSH hosts, if you turn
   that on). Every login method is off and the connection stops at the host-key check, so no key, password
   or user name is sent and nothing is written to `known_hosts`.
-- For the Git check, once SSH is post-quantum: `ssh -T git@github.com` (and GitLab or Bitbucket, only if
+- For the Git check, once SSH is quantum-secure: `ssh -T git@github.com` (and GitLab or Bitbucket, only if
   they're already in your `known_hosts`) with your own SSH key, the same login `git clone` does, to see
   whether your key is added there.
 - One HTTPS request to `https://pq.cloudflareresearch.com/cdn-cgi/trace` to see which TLS group curl negotiates.

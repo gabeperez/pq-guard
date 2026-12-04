@@ -48,7 +48,7 @@ public final class RemoteLoginRule: PQRule, @unchecked Sendable {
             result.status = .pq
             result.summary = "Accepts \(probe.kex ?? "post-quantum") when a client asks"
             result.details = [
-                "Apple's server config also prefers ecdh-sha2-nistp256, but in SSH the connecting client's order decides. Clients that prefer post-quantum get it, so no change is needed here.",
+                "Apple's server config also prefers ecdh-sha2-nistp256, but in SSH the connecting client's order decides. Clients that prefer post-quantum key exchange get it, so no change is needed here.",
             ]
         } else if probe.error == "No shared post-quantum key exchange" {
             result.status = .notPQ

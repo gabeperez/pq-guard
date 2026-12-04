@@ -96,7 +96,7 @@ final class AppModel: ObservableObject {
         if setup > 0 { parts.append("\(setup) need\(setup == 1 ? "s" : "") setup") }
         if unknown > 0 { parts.append("\(unknown) not checked") }
         if fixed > 0 { parts.append("\(fixed) fixed") }
-        if available + setup + unknown == 0 { parts.insert("Everything is post-quantum", at: 0) }
+        if available + setup + unknown == 0 { parts.insert("Everything is quantum-secure", at: 0) }
         return parts.joined(separator: " · ")
     }
 
@@ -226,7 +226,7 @@ final class AppModel: ObservableObject {
             if expectedDrops.remove(check.id) != nil { continue }
             if let old = previous[check.id].flatMap(CheckStatus.init(rawValue:)), old <= .info, check.status == .notPQ {
                 let why = reason == "macOS update" ? " after a macOS update" : ""
-                notify("\(check.title) is no longer post-quantum\(why)", check.summary)
+                notify("\(check.title) is no longer quantum-secure\(why)", check.summary)
             }
         }
         defaults.set(Dictionary(uniqueKeysWithValues: results.map { ($0.id, $0.status.rawValue) }), forKey: "lastStatuses")
