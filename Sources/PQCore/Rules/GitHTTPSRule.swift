@@ -197,6 +197,12 @@ public final class GitHTTPSRule: PQRule, @unchecked Sendable {
             result.fix = .available
             return result
         }
+        if !classicalSSH.isEmpty {
+            let names = classicalSSH.map { Self.keyPages[$0]?.0 ?? $0 }.joined(separator: ", ")
+            result.summary = "\(names) clones go over SSH, but SSH isn't quantum-secure yet"
+            result.fixNote = "~/.ssh/config sets its own classical KexAlgorithms for \(classicalSSH.joined(separator: ", ")). PQ Guard leaves that line alone."
+            return result
+        }
         guard let host = pending.first(where: { access[$0] == .keyNotAdded }) else {
             result.status = .unknown
             result.summary = "Couldn't reach \(pending.map { Self.keyPages[$0]?.0 ?? $0 }.joined(separator: ", ")) to check your SSH key"
@@ -278,9 +284,13 @@ public final class GitHTTPSRule: PQRule, @unchecked Sendable {
         // Applied before for other hosts: keep the first backup and remember every host, so Undo
         // takes all of them out, not only the latest ones.
         if let earlier = ctx.state.record(spec.id) {
-            record.backupPath = earlier.backupPath
-            record.originalExisted = earlier.originalExisted
-            record.originalSHA256 = earlier.originalSHA256
+            // Restoring the first backup is only safe if nothing else changed the file in between;
+            // otherwise keep the new backup, and Undo falls back to removing each host's setting.
+            if earlier.writtenSHA256 == before.map(SafeFile.sha256) {
+                record.backupPath = earlier.backupPath
+                record.originalExisted = earlier.originalExisted
+                record.originalSHA256 = earlier.originalSHA256
+            }
             let all = (earlier.extra["hosts"] ?? "").split(separator: ",").map(String.init) + hosts
             record.extra["hosts"] = all.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.joined(separator: ",")
         }

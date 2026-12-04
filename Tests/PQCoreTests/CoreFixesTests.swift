@@ -37,10 +37,12 @@ import Testing
         #expect(c.text == "Host a # work machines\n  User a\n")
     }
 
-    @Test func removingTheLastHostKeepsIncludeAndNewline() {
+    @Test func removingTheLastHostKeepsTheNewlineAndTakesItsScopedInclude() {
+        // An Include after `Host gone` only applied to gone; leaving it would attach it to `keep`.
         let text = "Host keep\n  User a\nHost gone\n  User b\nInclude ~/.orbstack/ssh/config\n"
         let r = SSHConfigText.removeAliases(["gone"], from: text)
-        #expect(r.text == "Host keep\n  User a\nInclude ~/.orbstack/ssh/config\n")
+        #expect(r.text == "Host keep\n  User a\n")
+        #expect(r.preview.contains("- Include ~/.orbstack/ssh/config"))
         let last = SSHConfigText.removeAliases(["gone"], from: "Host keep\n  User a\nHost gone\n  User b\n")
         #expect(last.text == "Host keep\n  User a\n")
     }

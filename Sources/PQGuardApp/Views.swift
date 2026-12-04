@@ -205,7 +205,7 @@ struct SummaryHeader: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
-                if model.auditing || model.applying {
+                if model.auditing || model.applying || model.changing {
                     ProgressView().controlSize(.small)
                 } else {
                     Button { model.refresh(fresh: true) } label: { Image(systemName: "arrow.clockwise") }
@@ -293,7 +293,7 @@ struct AttentionCard: View {
                 if check.status == .unknown {
                     Button("Check again") { model.refresh(fresh: true) }.controlSize(.small)
                 }
-                if check.canUndo { Button("Undo") { model.undo(check.id) }.controlSize(.small) }
+                if check.canUndo { Button("Undo") { model.undo(check.id) }.controlSize(.small).disabled(model.changing) }
                 Spacer()
                 if !check.details.isEmpty || check.hosts.count > 1 {
                     Button(expanded ? "Less" : "Details") { withAnimation(.snappy) { expanded.toggle() } }
@@ -333,7 +333,7 @@ struct ProtectedRow: View {
                     Text(check.summary).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     DetailsList(check: check)
                     if check.canUndo {
-                        Button("Undo PQ Guard's change") { model.undo(check.id) }.controlSize(.small)
+                        Button("Undo PQ Guard's change") { model.undo(check.id) }.controlSize(.small).disabled(model.changing)
                     }
                 }
                 .padding(.leading, 28)
@@ -534,11 +534,11 @@ struct PlanView: View {
                      ? "A timestamped backup is kept. Restore it from Settings."
                      : "A timestamped backup is kept, and Undo is in the menu.").font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                if model.applying { ProgressView().controlSize(.small) }
+                if model.applying || model.changing { ProgressView().controlSize(.small) }
                 Button("Cancel", action: close).keyboardShortcut(.cancelAction)
                 Button(plan.requiresAdmin ? "Apply (asks for admin password)" : (plan.payload["applyLabel"] ?? "Apply")) { model.applyReviewedPlan() }
                     // No Return shortcut: a change to the user's files takes a deliberate click, never a stray keypress.
-                    .disabled(model.applying)
+                    .disabled(model.applying || model.changing)
             }
         }
     }

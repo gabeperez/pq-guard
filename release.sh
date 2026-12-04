@@ -18,13 +18,18 @@ trap 'rm -rf "$STAGE"' EXIT
 
 # Installed copies only update to a higher CFBundleVersion, so catch a forgotten bump up front.
 BUILD="$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' Info.plist)"
-if [ "${SKIP_NOTARIZE:-0}" != "1" ] && command -v gh >/dev/null; then
-    if gh release view "v$VERSION" -R gabeperez/pq-guard >/dev/null 2>&1; then
-        echo "✗ v$VERSION is already released. Bump CFBundleShortVersionString and CFBundleVersion in Info.plist." >&2; exit 1
+if [ "${SKIP_NOTARIZE:-0}" != "1" ]; then
+    command -v gh >/dev/null || { echo "✗ gh is needed to check earlier releases." >&2; exit 1; }
+    gh auth status >/dev/null 2>&1 || { echo "✗ gh isn't signed in (gh auth login)." >&2; exit 1; }
+    if gh release view "v$VERSION" -R gabeperez/pq-guard >/dev/null 2>&1 \
+       || git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null 2>&1; then
+        echo "✗ v$VERSION already exists. Bump CFBundleShortVersionString and CFBundleVersion in Info.plist." >&2; exit 1
     fi
-    LAST_BUILD="$(curl -fsSL https://github.com/gabeperez/pq-guard/releases/latest/download/appcast.xml 2>/dev/null \
+    LAST_BUILD="$( (curl -fsSL https://github.com/gabeperez/pq-guard/releases/latest/download/appcast.xml 2>/dev/null || true) \
         | sed -n 's/.*<sparkle:version>\([0-9]*\)<.*/\1/p' | head -1)"
-    if [ -n "$LAST_BUILD" ] && [ "$BUILD" -le "$LAST_BUILD" ]; then
+    if [ -z "$LAST_BUILD" ]; then
+        echo "! Couldn't read the released appcast; check CFBundleVersion ($BUILD) is higher than the last release by hand." >&2
+    elif [ "$BUILD" -le "$LAST_BUILD" ]; then
         echo "✗ CFBundleVersion $BUILD must be higher than the released build $LAST_BUILD." >&2; exit 1
     fi
 fi

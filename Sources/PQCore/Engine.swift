@@ -128,12 +128,17 @@ public final class Engine: @unchecked Sendable {
         }
         let target = (try? SafeFile.resolveTarget(env.sshConfig)) ?? env.sshConfig
         let names = removal.removed.joined(separator: ", ")
+        var warnings = ["\"Could not resolve the host name\" often just means Tailscale or a VPN is off, not that the machine is gone."]
+        let removedIncludes = removal.preview.filter { $0.hasPrefix("- ") && SSHConfigText.directives(String($0.dropFirst(2))).first?.keyword == "include" }
+        if !removedIncludes.isEmpty {
+            warnings.append("An Include line inside this block is removed with it (it only applied to these hosts): \(removedIncludes.map { $0.dropFirst(2).trimmingCharacters(in: .whitespaces) }.joined(separator: ", ")).")
+        }
         return FixPlan(
             ruleId: Self.hostRemovalId,
             title: "Remove \(names) from your SSH config",
             explanation: "Deletes these Host entries from ~/.ssh/config, so `ssh \(removal.removed[0])` stops working. Your keys, known_hosts and the machines themselves are not touched. A backup is kept, and Settings can restore it.",
             steps: [PlanStep(kind: .editFile, title: "Edit ~/.ssh/config", path: target.path, preview: removal.preview.joined(separator: "\n"))],
-            warnings: ["\"Could not resolve the host name\" often just means Tailscale or a VPN is off, not that the machine is gone."],
+            warnings: warnings,
             requiresAdmin: false,
             payload: ["aliases": removal.removed.joined(separator: ","), "sourceSHA": SafeFile.sha256(data), "applyLabel": "Remove"]
         )

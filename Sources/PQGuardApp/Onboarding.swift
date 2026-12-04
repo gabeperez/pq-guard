@@ -129,7 +129,8 @@ final class Onboarding: ObservableObject {
                 do {
                     let hosts = id == "ssh-kex" && live ? engine.liveHosts(includeMine: false).filter { !hidden.contains($0) } : []
                     let report = try engine.apply(plans[id]!, liveHosts: hosts)
-                    outcome = report.rolledBack ? .rolledBack(report.message) : .done(report.message)
+                    outcome = report.rolledBack ? .rolledBack(report.message)
+                        : (report.regressions.isEmpty ? .done(report.message) : .failed(report.message))
                     if report.rolledBack { await MainActor.run { self.app.setAutoApplySuppressed(id, true) } }
                 } catch {
                     outcome = .failed(error.localizedDescription)
@@ -190,7 +191,8 @@ final class Onboarding: ObservableObject {
                 // Same before/after test and rollback as the bulk apply.
                 let hosts = id == "ssh-kex" && live ? engine.liveHosts(includeMine: false).filter { !hidden.contains($0) } : []
                 let report = try engine.apply(plan, liveHosts: hosts)
-                outcome = report.rolledBack ? .rolledBack(report.message) : .done(report.message)
+                outcome = report.rolledBack ? .rolledBack(report.message)
+                        : (report.regressions.isEmpty ? .done(report.message) : .failed(report.message))
                 if report.rolledBack { await MainActor.run { self.app.setAutoApplySuppressed(id, true) } }
             } catch {
                 outcome = .failed(error.localizedDescription)

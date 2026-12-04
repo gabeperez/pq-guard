@@ -194,11 +194,11 @@ public enum SSHConfigText {
                 i += 1
                 continue
             }
-            // Stop at the next block, at an Include (usually meant globally), and before the final
-            // empty element so the file keeps its trailing newline.
+            // Stop at the next block, and before the final empty element so the file keeps its
+            // trailing newline. An Include inside the block only applied to it, so it goes too.
             let limit = lines.last == "" ? lines.count - 1 : lines.count
             var end = i + 1
-            while end < limit && !isBlockStart(lines[end]) && directives(lines[end]).first?.keyword != "include" { end += 1 }
+            while end < limit && !isBlockStart(lines[end]) { end += 1 }
             if end < limit {
                 // Comments and blank lines right above the next block belong to it.
                 while end - 1 > i, lines[end - 1].trimmingCharacters(in: .whitespaces).isEmpty || lines[end - 1].trimmingCharacters(in: .whitespaces).hasPrefix("#") {

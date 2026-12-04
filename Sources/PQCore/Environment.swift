@@ -49,8 +49,11 @@ public struct PQEnvironment: Sendable {
         if sshConfig != nil {
             env.editableRules = ["ssh-kex", "ssh-host-removal"]
             // Never share the real Undo records with a test run.
+            // Never share the real Undo records, but keep one stable folder per config copy so a
+            // later `pqguard --config <copy> undo` finds what `fix` recorded.
             if stateDir == nil {
-                env.stateDir = FileManager.default.temporaryDirectory.appendingPathComponent("pqguard-test-\(getpid())", isDirectory: true)
+                let id = SafeFile.sha256(Data(sshConfig!.standardizedFileURL.path.utf8)).prefix(12)
+                env.stateDir = support.appendingPathComponent("PQ Guard/test-runs/\(id)", isDirectory: true)
             }
         }
         return env

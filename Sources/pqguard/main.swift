@@ -43,7 +43,7 @@ let fresh = takeFlag("--fresh")
 let yes = takeFlag("--yes")
 let live = takeFlag("--live")
 let mine = takeFlag("--mine")
-if let unknown = args.first(where: { $0.hasPrefix("-") }) {
+if let unknown = args.first(where: { $0.hasPrefix("-") && $0 != "-h" && $0 != "--help" }) {
     FileHandle.standardError.write(Data("Unknown option: \(unknown)\n\n\(usage)\n".utf8))
     exit(64)
 }
@@ -172,7 +172,10 @@ case "fix":
         if !yes {
             if json { FileHandle.standardError.write(Data("\nApply this change? [y/N] ".utf8)) }
             else { print("\nApply this change? [y/N] ", terminator: "") }
-            guard readLine()?.lowercased().hasPrefix("y") == true else { print("Nothing changed."); exit(0) }
+            guard readLine()?.lowercased().hasPrefix("y") == true else {
+                if json { FileHandle.standardError.write(Data("Nothing changed.\n".utf8)) } else { print("Nothing changed.") }
+                exit(0)
+            }
         }
         let hosts = live && id == "ssh-kex" ? engine.liveHosts(includeMine: mine) : []
         if !hosts.isEmpty && !json { print("Testing \(hosts.joined(separator: ", ")) before and after…") }

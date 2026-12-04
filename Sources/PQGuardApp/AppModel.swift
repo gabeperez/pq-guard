@@ -223,7 +223,11 @@ final class AppModel: ObservableObject {
         // Compare with the last statuses we saw, persisted so regressions across an OS update are caught.
         let previous = defaults.dictionary(forKey: "lastStatuses") as? [String: Int] ?? [:]
         for check in results {
-            if expectedDrops.remove(check.id) != nil { continue }
+            if expectedDrops.contains(check.id) {
+                // An audit that started before the undo still shows the old status; wait for the drop.
+                if check.status > .info { expectedDrops.remove(check.id) }
+                continue
+            }
             if let old = previous[check.id].flatMap(CheckStatus.init(rawValue:)), old <= .info, check.status == .notPQ {
                 let why = reason == "macOS update" ? " after a macOS update" : ""
                 notify("\(check.title) is no longer quantum-secure\(why)", check.summary)
@@ -372,6 +376,9 @@ final class AppModel: ObservableObject {
             await MainActor.run {
                 self.changing = false
                 switch result {
+                case .success(let report) where !report.regressions.isEmpty && !report.rolledBack:
+                    self.setAutoApplySuppressed("ssh-kex", true)
+                    self.notify("PQ Guard couldn't undo a failed SSH fix", report.message)
                 case .success(let report):
                     if report.rolledBack { self.setAutoApplySuppressed("ssh-kex", true) }
                     self.notify(report.rolledBack ? "PQ Guard rolled back a change" : "SSH now prefers post-quantum key exchange", report.message)
