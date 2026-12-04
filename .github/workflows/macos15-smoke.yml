@@ -41,19 +41,36 @@ jobs:
           .build/debug/pqguard --config /tmp/pq/config --state-dir /tmp/pq/state undo ssh-kex
           cat /tmp/pq/config
 
+      - name: Assemble an app bundle (ad-hoc signed; notifications need a real bundle)
+        run: |
+          APP="$RUNNER_TEMP/PQ Guard.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Frameworks" "$APP/Contents/Resources"
+          cp .build/debug/PQGuardApp "$APP/Contents/MacOS/PQGuard"
+          cp Info.plist "$APP/Contents/Info.plist"
+          cp AppIcon.icns "$APP/Contents/Resources/"
+          SP=.build/debug/Sparkle.framework
+          [ -d "$SP" ] || SP=.build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework
+          cp -R "$SP" "$APP/Contents/Frameworks/"
+          codesign --force --deep -s - "$APP"
+          echo "APP=$APP" >> "$GITHUB_ENV"
+
       - name: Launch the app and screenshot
         run: |
           mkdir -p shots /tmp/pqa
           cp /tmp/pq/config /tmp/pqa/config
-          .build/debug/PQGuardApp --ssh-config /tmp/pqa/config --state-dir /tmp/pqa/state --dashboard > shots/app.log 2>&1 &
+          EXE="$APP/Contents/MacOS/PQGuard"
+          "$EXE" --ssh-config /tmp/pqa/config --state-dir /tmp/pqa/state --dashboard > shots/app.log 2>&1 &
           PID=$!
           sleep 20
-          kill -0 $PID && echo "App still running after 20s"
-          screencapture -x shots/screen.png || true
-          .build/debug/PQGuardApp --ssh-config /tmp/pqa/config --state-dir /tmp/pqa/state2 --onboarding-advance 2 > shots/app2.log 2>&1 &
-          sleep 30
+          if kill -0 $PID; then echo "APP_ALIVE dashboard run"; else echo "APP_CRASHED"; cat shots/app.log; exit 1; fi
+          screencapture -x shots/dashboard.png || true
+          kill $PID; sleep 2
+          "$EXE" --ssh-config /tmp/pqa/config --state-dir /tmp/pqa/state2 --onboarding-advance 2 > shots/app2.log 2>&1 &
+          PID=$!
+          sleep 35
+          if kill -0 $PID; then echo "APP_ALIVE onboarding run"; else echo "APP_CRASHED"; cat shots/app2.log; exit 1; fi
           screencapture -x shots/onboarding.png || true
-          kill $PID $! 2>/dev/null || true
+          kill $PID || true
 
       - uses: actions/upload-artifact@v4
         if: always()
