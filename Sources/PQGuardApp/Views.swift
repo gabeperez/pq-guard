@@ -158,8 +158,40 @@ struct MenuContent: View {
             .padding(.horizontal, 16).padding(.vertical, 10)
         }
         .frame(width: 380)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(MenuWindowFitter())
         .onAppear { model.menuOpened() }
     }
+}
+
+/// The menu bar panel grows with its content but doesn't shrink back (collapsing the connection
+/// test left empty bands above and below). This keeps the panel's height equal to the content's,
+/// with the top edge pinned under the menu bar.
+struct MenuWindowFitter: NSViewRepresentable {
+    final class FitterView: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            fit()
+        }
+        override func layout() {
+            super.layout()
+            DispatchQueue.main.async { [weak self] in self?.fit() }
+        }
+        func fit() {
+            // Only the menu bar panel; normal windows size themselves (.windowResizability(.contentSize)).
+            guard let window, window.styleMask.contains(.borderless) || window is NSPanel,
+                  let content = window.contentView else { return }
+            let height = bounds.height
+            guard height > 0, abs(content.frame.height - height) > 0.5 else { return }
+            var frame = window.frame
+            let top = frame.maxY
+            frame.size.height = window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: frame.width, height: height)).height
+            frame.origin.y = top - frame.size.height
+            window.setFrame(frame, display: true, animate: false)
+        }
+    }
+    func makeNSView(context: Context) -> FitterView { FitterView() }
+    func updateNSView(_ view: FitterView, context: Context) { view.needsLayout = true }
 }
 
 struct SectionLabel: View {
