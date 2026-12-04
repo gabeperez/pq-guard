@@ -2,6 +2,7 @@
 # Build a signed, notarized, stapled DMG for GitHub Releases.
 #
 #   NOTARY_PROFILE=<profile> ./release.sh       full release → dist/Quantum-Guard-<version>.dmg
+#   NOTARY_KEY=<AuthKey_X.p8> NOTARY_KEY_ID=<X> NOTARY_ISSUER=<uuid> ./release.sh   same, with an API key file
 #   SKIP_NOTARIZE=1 ./release.sh                signed DMG only, to check the layout
 #
 # Also writes dist/appcast.xml (Sparkle feed), signed with the EdDSA key in the login keychain.
@@ -47,9 +48,15 @@ fi
 
 notarize() {
     [ "${SKIP_NOTARIZE:-0}" = "1" ] && { echo "→ skipping notarization ($1)"; return; }
-    : "${NOTARY_PROFILE:?set NOTARY_PROFILE (see the top of this script)}"
     echo "→ notarizing $1…"
-    xcrun notarytool submit "$2" --keychain-profile "$NOTARY_PROFILE" --wait
+    if [ -n "${NOTARY_KEY:-}" ]; then
+        # An App Store Connect API key file, used directly (no keychain needed).
+        : "${NOTARY_KEY_ID:?set NOTARY_KEY_ID}" "${NOTARY_ISSUER:?set NOTARY_ISSUER}"
+        xcrun notarytool submit "$2" --key "$NOTARY_KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" --wait
+    else
+        : "${NOTARY_PROFILE:?set NOTARY_PROFILE or NOTARY_KEY (see the top of this script)}"
+        xcrun notarytool submit "$2" --keychain-profile "$NOTARY_PROFILE" --wait
+    fi
     xcrun stapler staple "$1"
 }
 
