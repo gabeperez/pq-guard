@@ -63,9 +63,11 @@ public enum Shell {
         let outBox = DataBox(), errBox = DataBox()
         let group = DispatchGroup()
         group.enter()
-        DispatchQueue.global().async { outBox.data = out.fileHandleForReading.readDataToEndOfFile(); group.leave() }
+        // Dedicated threads, not DispatchQueue.global(): when many checks run at once on a Mac with
+        // few cores, GCD's pool can be starved and the reads never start, which returned empty output.
+        Thread.detachNewThread { outBox.data = out.fileHandleForReading.readDataToEndOfFile(); group.leave() }
         group.enter()
-        DispatchQueue.global().async { errBox.data = err.fileHandleForReading.readDataToEndOfFile(); group.leave() }
+        Thread.detachNewThread { errBox.data = err.fileHandleForReading.readDataToEndOfFile(); group.leave() }
 
         let timedOut = Flag()
         let killer = DispatchWorkItem {

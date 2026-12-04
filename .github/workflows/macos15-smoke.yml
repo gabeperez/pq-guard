@@ -27,7 +27,7 @@ jobs:
         run: sw_vers; xcodebuild -version; ssh -V; echo "--- ssh -Q kex"; ssh -Q kex
 
       - name: Build and test
-        run: swift build && swift test --no-parallel
+        run: swift build && swift test
 
       - name: CLI on this Mac's OpenSSH
         run: |
