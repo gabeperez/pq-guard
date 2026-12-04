@@ -51,6 +51,10 @@ public enum Shell {
         process.standardOutput = out
         process.standardError = err
 
+        // terminationHandler + semaphore instead of waitUntilExit(): waitUntilExit spins a run loop,
+        // which misbehaves on Swift concurrency threads (onboarding runs checks in detached tasks).
+        let exited = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in exited.signal() }
         do { try process.run() } catch {
             return ShellResult(status: -1, stdout: "", stderr: "Could not run \(executable): \(error.localizedDescription)", timedOut: false)
         }
@@ -73,7 +77,7 @@ public enum Shell {
             }
         }
         DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: killer)
-        process.waitUntilExit()
+        exited.wait()
         killer.cancel()
         // A grandchild can keep the pipes open after the child exits; don't wait on it forever.
         _ = group.wait(timeout: .now() + 3)
