@@ -143,7 +143,7 @@ documented in [docs/cli-json.md](docs/cli-json.md).
 No telemetry, accounts or analytics. Quantum Guard only connects to:
 
 - `github.com`, `gitlab.com`, `bitbucket.org` (and your own hosts, if you choose) to test SSH key exchange.
-  The test stops before login: no key, password or user name is sent, and `known_hosts` isn't touched.
+  The test stops before login: no key or password is sent (the public hosts see the user name `git`), and `known_hosts` isn't touched.
 - Git hosts already in your `known_hosts`, with `ssh -T` (the same sign-in `git clone` does, so the host sees
   the keys your agent offers), to see if your key is added. Only after SSH is quantum-secure; repeated every few
   hours at most, and when you refresh.

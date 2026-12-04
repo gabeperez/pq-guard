@@ -30,7 +30,7 @@ final class AppModel: ObservableObject {
     @Published var applyError: String?
 
     // Settings
-    @Published var autoApply: Bool { didSet { defaults.set(autoApply, forKey: "autoApply") } }
+    @Published var autoApply: Bool { didSet { defaults.set(autoApply, forKey: "autoApply"); autoApplyPausedThisSession = false } }
     @Published var liveTestOnFix: Bool { didSet { defaults.set(liveTestOnFix, forKey: "liveTestOnFix") } }
     @Published var includeMyHosts: Bool { didSet { defaults.set(includeMyHosts, forKey: "includeMyHosts") } }
     @Published var launchAtLogin: Bool = SMAppService.mainApp.status == .enabled
@@ -49,7 +49,7 @@ final class AppModel: ObservableObject {
     /// Start time of the newest results shown, so a slower, older audit can't replace them.
     private var resultsStartedAt = Date.distantPast
     /// Rules the user just undid: their next status drop is expected, not a regression.
-    private var expectedDrops: Set<String> = []
+    private var expectedDrops: [String: Date] = [:]  // rule id -> when its undo happened
     /// One change at a time across the review window, auto-apply, Undo and onboarding.
     @Published var changing = false
     /// Notifications need a real app bundle; a bare debug binary crashes when it asks.
@@ -236,9 +236,10 @@ final class AppModel: ObservableObject {
         // Compare with the last statuses we saw, persisted so regressions across an OS update are caught.
         let previous = defaults.dictionary(forKey: "lastStatuses") as? [String: Int] ?? [:]
         for check in results {
-            if expectedDrops.contains(check.id) {
+            if let since = expectedDrops[check.id] {
                 // An audit that started before the undo still shows the old status; wait for the drop.
-                if check.status > .info { expectedDrops.remove(check.id) }
+                // Cleared by the drop, or by the first scan that started after the undo either way.
+                if check.status > .info || startedAt > since { expectedDrops[check.id] = nil }
                 continue
             }
             if let old = previous[check.id].flatMap(CheckStatus.init(rawValue:)), old <= .info, check.status == .notPQ {
@@ -316,6 +317,7 @@ final class AppModel: ObservableObject {
                     self.changing = false
                     // A rolled-back fix stays off auto-apply, or the next audit would retry it in a loop.
                     self.setAutoApplySuppressed(plan.ruleId, report.rolledBack)
+                    self.autoApplyPausedThisSession = false
                     if report.rolledBack { self.notify("Quantum Guard rolled back a change", Self.rollbackNote) }
                     if plan.ruleId == Engine.hostRemovalId {
                         let gone = Set((plan.payload["aliases"] ?? "").split(separator: ",").map(String.init))
@@ -338,9 +340,10 @@ final class AppModel: ObservableObject {
                 let report = try engine.undo(ruleId)
                 await MainActor.run {
                     self.changing = false
-                    self.expectedDrops.insert(ruleId)
+                    self.expectedDrops[ruleId] = Date()
                     // git over SSH depends on the SSH fix, so undoing that drops git too.
-                    if ruleId == "ssh-kex" { self.expectedDrops.insert("git-https") }
+                    if ruleId == "ssh-kex" { self.expectedDrops["git-https"] = Date() }
+                    self.autoApplyPausedThisSession = false
                     // An undone fix is never re-applied automatically.
                     self.setAutoApplySuppressed(ruleId, true)
                     self.message = report.message

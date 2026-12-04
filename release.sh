@@ -15,11 +15,11 @@ VERSION="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Info.pl
 STAGE="$(mktemp -d)"
 # Built in the stage folder and moved into dist/ only when everything passed, so a failed run
 # never leaves a new DMG next to an old appcast.
-OUT="dist/Quantum-Guard-$VERSION.dmg"
 DMG="$STAGE/Quantum-Guard-$VERSION.dmg"
-trap 'rm -rf "$STAGE"' EXIT
-mkdir -p dist
-rm -f "$OUT" dist/appcast.xml
+# Test builds get their own folder, so they never replace or delete a real release's files.
+if [ "${SKIP_NOTARIZE:-0}" = "1" ]; then OUT="dist/test/Quantum-Guard-$VERSION-unnotarized.dmg"; else OUT="dist/Quantum-Guard-$VERSION.dmg"; fi
+trap 'hdiutil detach -quiet -force "$STAGE/mnt" 2>/dev/null || true; rm -rf "$STAGE"' EXIT
+mkdir -p "$(dirname "$OUT")"
 
 # Installed copies only update to a higher CFBundleVersion, so catch a forgotten bump up front.
 BUILD="$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' Info.plist)"
@@ -42,6 +42,8 @@ if [ "${SKIP_NOTARIZE:-0}" != "1" ]; then
         echo "✗ CFBundleVersion $BUILD must be higher than the released build $LAST_BUILD." >&2; exit 1
     fi
 fi
+
+[ "${SKIP_NOTARIZE:-0}" = "1" ] || rm -f "$OUT" dist/appcast.xml
 
 notarize() {
     [ "${SKIP_NOTARIZE:-0}" = "1" ] && { echo "→ skipping notarization ($1)"; return; }

@@ -14,14 +14,18 @@ public enum Redact {
     public static func hostNames(in config: String, aliases: [String]) -> [String] {
         var names = aliases
         for d in SSHConfigText.directives(config) where d.keyword == "host" || d.keyword == "match" {
-            // In Match lines only the values after host / originalhost are host names.
-            let args: [String] = d.keyword == "host" ? d.args : d.args.enumerated().compactMap { i, a in
-                i > 0 && ["host", "originalhost"].contains(d.args[i - 1].lowercased()) ? a : nil
+            // Match lines: every value except the criteria keywords (also `!host`, `host=x`).
+            // Over-redacting is harmless.
+            let keywords: Set = ["all", "canonical", "final", "exec", "host", "originalhost", "user", "localuser",
+                                 "localnetwork", "tagged", "version", "sessiontype", "command", "address", "localaddress", "localport", "rdomain"]
+            let args: [String] = d.keyword == "host" ? d.args : d.args.flatMap { raw -> [String] in
+                let arg = String(raw.drop { $0 == "!" })
+                if let eq = arg.firstIndex(of: "="), keywords.contains(arg[..<eq].lowercased()) { return [String(arg[arg.index(after: eq)...])] }
+                return keywords.contains(arg.lowercased()) ? [] : [arg]
             }
             for arg in args {
                 for part in arg.split(separator: ",") {
                     let name = String(part.drop { $0 == "!" })
-                    let lower = name.lowercased()
                     if !name.isEmpty, name.contains(where: { $0.isLetter || $0.isNumber }), !names.contains(name) { names.append(name) }
                 }
             }

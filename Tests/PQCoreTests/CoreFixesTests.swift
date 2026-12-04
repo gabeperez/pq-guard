@@ -203,6 +203,8 @@ import Testing
         #expect(names.contains("*.secretcorp.com") && names.contains("box") && names.contains("jump.corp"))
         #expect(!names.contains("originalhost") && !names.contains("exec"))
         #expect(!Redact.full("Match originalhost *,!*.secretcorp.com", aliases: names).contains("secretcorp"))
+        let negated = Redact.hostNames(in: "Match !host secret.megacorp.example\nMatch host=bar.megacorp.example\n", aliases: [])
+        #expect(negated.contains("secret.megacorp.example") && negated.contains("bar.megacorp.example"))
     }
 
     @Test func outputIsKeptWhenABackgroundChildHoldsThePipe() {

@@ -123,13 +123,15 @@ public struct SSHInspector: Sendable {
             "ControlMaster=no", "ControlPath=none", "ClearAllForwardings=yes", "PermitLocalCommand=no",
             // The host key is checked against known_hosts (read only, never written), so a machine in the
             // middle can't pass off its own key exchange as the server's.
-            "StrictHostKeyChecking=yes", "CheckHostIP=no", "KnownHostsCommand=none",
-            // ssh sends a user name with its first login request; never the Mac's or the config's.
-            "User=git", "RemoteCommand=none", "ProxyCommand=none", "ProxyJump=none",
+            "StrictHostKeyChecking=yes", "CheckHostIP=no", "KnownHostsCommand=none", "RemoteCommand=none", "ProxyCommand=none", "ProxyJump=none",
         ]
+        // ssh sends a user name with its first login request. The public git hosts get "git", never
+        // the Mac's user name. Your own hosts keep your configured user, because changing it would
+        // change which `Match user` blocks apply, and so what's being tested.
+        let publicHost = ["github.com", "gitlab.com", "bitbucket.org"].contains(host.lowercased())
         let r: ShellResult = withConfigArgs(config) { extra in
             var args = extra + ["-v", "-T", "-n"]
-            for o in extraOptions + options { args += ["-o", o] }
+            for o in extraOptions + options + (publicHost ? ["User=git"] : []) { args += ["-o", o] }
             args += ["--", host, "true"]
             return Shell.run(env.sshBinary, args, environment: Shell.baseEnvironment(keepAgent: false), timeout: timeout)
         }
