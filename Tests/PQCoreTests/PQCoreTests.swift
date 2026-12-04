@@ -177,22 +177,16 @@ Host other
 }
 
 @Suite struct RollbackTests {
-    /// Needs Remote Login on. A test-only catalog makes the "fix" offer only an algorithm that
-    /// sshd refuses, so a host that connected before fails after, and the engine must roll back.
-    @Test(.enabled(if: Shell.run("/usr/bin/nc", ["-z", "-G", "2", "127.0.0.1", "22"]).ok))
-    func regressionTriggersRollback() throws {
+    /// A fix that would drop an algorithm a host uses now is refused before anything is written.
+    /// (This used to reach the live-test rollback; the per-host check now stops it earlier.)
+    @Test func aChangeThatRemovesAlgorithmsIsRefused() throws {
         var catalog = RuleCatalog.bundled()
         catalog.rules[0].directive = "KexAlgorithms diffie-hellman-group1-sha1"
         catalog.rules[0].pqAlgorithms = ["diffie-hellman-group1-sha1"]
         let box = try Sandbox(config: sample + "\nHost loop\n    HostName 127.0.0.1\n")
         let engine = Engine(env: box.engine.env, catalog: catalog)
         let original = box.bytes
-
-        let report = try engine.apply(try engine.plan("ssh-kex"), liveHosts: ["loop"])
-        #expect(report.before.first?.reachedKex == true)
-        #expect(report.after.first?.reachedKex == false)
-        #expect(report.rolledBack)
-        #expect(report.regressions == ["loop"])
+        #expect(throws: PQError.self) { try engine.plan("ssh-kex") }
         #expect(box.bytes == original)
         #expect(engine.state.record("ssh-kex") == nil)
     }

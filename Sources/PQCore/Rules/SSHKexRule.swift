@@ -42,8 +42,12 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
         let starPQ = pqSet.contains(first)
         // Hosts with their own KexAlgorithms line are the user's choice, and the fix exempts them on
         // purpose, so they don't count as "still classical". Details list them.
-        let ownChoice = Set(SSHConfigText.pinnedKexHosts(text).hosts)
-        let classicalAliases = hosts.dropFirst().filter { !$0.isPQ && !ownChoice.contains($0.host) }
+        // Patterns match the way ssh matches them (`*.corp` covers box.corp); the fix's own block also
+        // names the hosts it exempted.
+        let patterns = ((try? pinnedHosts(ctx, text: text).pinned.hosts) ?? SSHConfigText.pinnedKexHosts(text).hosts)
+            + SSHConfigText.blockExemptions(text)
+        let ownChoice: (String) -> Bool = { host in patterns.contains { fnmatch($0, host, 0) == 0 } }
+        let classicalAliases = hosts.dropFirst().filter { !$0.isPQ && !ownChoice($0.host) }
         if !starPQ {
             result.status = .notPQ
             result.summary = "SSH offers \(first) first"
@@ -139,7 +143,22 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
             explicit = true
         }
         let allowed = Set(before).union(SSHConfigText.algorithms(of: directive))
-        let block = SSHConfigText.makeBlock(directive: directive, exemptHosts: pinned.hosts, date: Dates.day())
+        // Every host must keep every algorithm it has now. A host pinned somewhere the scan can't see
+        // (a deep Include, a Match block) is exempted by name; if that still isn't enough, refuse.
+        var exempt = pinned.hosts
+        let hosts = ctx.inspector.aliases(configText: text)
+        let beforeByHost = kexByHost(ctx, hosts: hosts, config: nil)
+        var block = SSHConfigText.makeBlock(directive: directive, exemptHosts: exempt, date: Dates.day())
+        for attempt in 0..<2 {
+            let lost = hostsLosingAlgorithms(ctx, hosts: hosts, before: beforeByHost, candidateText: SSHConfigText.insert(block: block, into: text))
+            if lost.isEmpty { break }
+            let fixable = lost.filter { $0 != "*" && SSHConfigText.isPlainHostPattern($0) && !exempt.contains($0) }
+            guard attempt == 0, fixable.count == lost.count else {
+                throw PQError.notApplicable("The change would remove a key exchange method \(lost.count) host(s) use now. Nothing was changed.")
+            }
+            exempt += fixable
+            block = SSHConfigText.makeBlock(directive: directive, exemptHosts: exempt, date: Dates.day())
+        }
         let target = (try? SafeFile.resolveTarget(ctx.env.sshConfig)) ?? ctx.env.sshConfig
 
         var warnings: [String] = []
@@ -149,8 +168,8 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
         if !SSHConfigText.includes(text).isEmpty {
             warnings.append("The line goes above your Include lines. In ssh_config, the first value wins.")
         }
-        if !pinned.hosts.isEmpty {
-            warnings.append("Hosts with their own KexAlgorithms line keep it: \(pinned.hosts.joined(separator: ", ")).")
+        if !exempt.isEmpty {
+            warnings.append("Hosts with their own KexAlgorithms line keep it: \(exempt.joined(separator: ", ")).")
         }
         if pinned.wildcardHostBlock {
             warnings.append("A Host * block in your config sets KexAlgorithms. Quantum Guard's line comes first and overrides it.")
@@ -183,6 +202,29 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
         )
     }
 
+    /// Each host's effective KexAlgorithms, from `ssh -G`.
+    func kexByHost(_ ctx: RuleContext, hosts: [String], config: URL?) -> [String: [String]] {
+        var out: [String: [String]] = [:]
+        for host in hosts {
+            let eff = ctx.inspector.effective(host: host, config: config)
+            if eff.ok { out[host] = eff.kex }
+        }
+        return out
+    }
+
+    /// Hosts that would lose an algorithm they have now, checked on a temporary copy.
+    func hostsLosingAlgorithms(_ ctx: RuleContext, hosts: [String], before: [String: [String]], candidateText: String) -> [String] {
+        try? ctx.env.ensureDirectories()
+        let url = ctx.env.tmpDir.appendingPathComponent("candidate-\(UUID().uuidString.prefix(8)).conf")
+        guard FileManager.default.createFile(atPath: url.path, contents: Data(candidateText.utf8), attributes: [.posixPermissions: 0o600]) else { return hosts }
+        defer { try? FileManager.default.removeItem(at: url) }
+        return Self.losing(before: before, after: kexByHost(ctx, hosts: hosts, config: url))
+    }
+
+    static func losing(before: [String: [String]], after: [String: [String]]) -> [String] {
+        before.keys.sorted().filter { host in !Set(before[host] ?? []).isSubset(of: Set(after[host] ?? [])) }
+    }
+
     /// What ssh would use for `*` with the line added, checked on a temporary copy.
     func effectiveKex(_ ctx: RuleContext, text: String, directive: String) -> [String]? {
         try? ctx.env.ensureDirectories()
@@ -205,6 +247,8 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
         let inspector = ctx.inspector
         let pq = pqSet
         let allowed = (plan.payload["allowedKex"] ?? "").split(separator: ",").map(String.init)
+        let hosts = inspector.aliases(configText: text)
+        let before = kexByHost(ctx, hosts: hosts, config: nil)
         let outcome = try SafeFile.replace(
             ctx.env.sshConfig, with: Data(newText.utf8), expectedSHA256: sha,
             backupDir: ctx.env.backupDir, backupLabel: "ssh-config"
@@ -216,6 +260,10 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
             }
             if !allowed.isEmpty, let extra = eff.kex.first(where: { !allowed.contains($0) }) {
                 throw PQError.validationFailed("The change would also allow \(extra), which your settings don't allow now.")
+            }
+            let lost = Self.losing(before: before, after: self.kexByHost(ctx, hosts: hosts, config: candidate))
+            guard lost.isEmpty else {
+                throw PQError.validationFailed("The change would remove a key exchange method \(lost.count) host(s) use now.")
             }
         }
         return AppliedRecord(

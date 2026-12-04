@@ -115,6 +115,20 @@ public enum SSHConfigText {
         return kept.isEmpty ? nil : "\(parts[0]) \(prefix)\(kept.joined(separator: ","))"
     }
 
+    /// Hosts the fix's block exempts (`Match originalhost *,!a,!b` inside the markers).
+    public static func blockExemptions(_ text: String) -> [String] {
+        var inside = false
+        for line in text.components(separatedBy: "\n") {
+            if isBegin(line) { inside = true; continue }
+            if isEnd(line) { break }
+            let t = line.trimmingCharacters(in: .whitespaces)
+            if inside, t.hasPrefix("Match originalhost ") {
+                return t.dropFirst("Match originalhost ".count).split(separator: ",").filter { $0.hasPrefix("!") }.map { String($0.dropFirst()) }
+            }
+        }
+        return []
+    }
+
     /// The algorithm names in a `KexAlgorithms` line, without a leading ^, + or -.
     public static func algorithms(of directive: String) -> [String] {
         let parts = directive.split(separator: " ", maxSplits: 1)

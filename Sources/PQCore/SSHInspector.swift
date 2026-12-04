@@ -64,34 +64,41 @@ public struct SSHInspector: Sendable {
         return out
     }
 
-    /// The text of every file the config Includes (one level), for finding pinned hosts in them.
+    /// The text of every file the config Includes, followed to any depth (ssh allows 16), for
+    /// finding pinned hosts in them.
     public func includedTexts(_ text: String) -> [String] {
+        var seen = Set<String>()
+        return includedTexts(text, base: env.sshConfig.deletingLastPathComponent().path, depth: 0, seen: &seen)
+    }
+
+    func includedTexts(_ text: String, base: String, depth: Int, seen: inout Set<String>) -> [String] {
+        guard depth < 16 else { return [] }
         var out: [String] = []
-        let sshDir = env.sshConfig.deletingLastPathComponent().path
         for pattern in SSHConfigText.includes(text) {
             var p = pattern
             if p.hasPrefix("~/") { p = env.home.path + p.dropFirst(1) }
-            if !p.hasPrefix("/") { p = sshDir + "/" + p }
-            for file in glob(p) {
-                if let data = FileManager.default.contents(atPath: file) { out.append(String(decoding: data, as: UTF8.self)) }
+            if !p.hasPrefix("/") { p = base + "/" + p }
+            for file in glob(p) where seen.insert(file).inserted {
+                guard let data = FileManager.default.contents(atPath: file) else { continue }
+                let included = String(decoding: data, as: UTF8.self)
+                out.append(included)
+                out += includedTexts(included, base: base, depth: depth + 1, seen: &seen)
             }
         }
         return out
     }
 
+    /// Host names in the user's included files and in the system config (/etc/ssh/ssh_config and
+    /// what it includes), since the fix's line can affect those too.
     func includedAliases(_ text: String) -> [String] {
-        var out: [String] = []
-        let sshDir = env.sshConfig.deletingLastPathComponent().path
-        for pattern in SSHConfigText.includes(text) {
-            var p = pattern
-            if p.hasPrefix("~/") { p = env.home.path + p.dropFirst(1) }
-            if !p.hasPrefix("/") { p = sshDir + "/" + p }
-            for file in glob(p) {
-                guard let data = FileManager.default.contents(atPath: file) else { continue }
-                out += SSHConfigText.hostAliases(String(decoding: data, as: UTF8.self))
-            }
+        var seen = Set<String>()
+        var texts = includedTexts(text)
+        if let data = FileManager.default.contents(atPath: env.systemSSHConfig) {
+            let system = String(decoding: data, as: UTF8.self)
+            texts.append(system)
+            texts += includedTexts(system, base: (env.systemSSHConfig as NSString).deletingLastPathComponent, depth: 0, seen: &seen)
         }
-        return out
+        return texts.flatMap(SSHConfigText.hostAliases)
     }
 
     func glob(_ pattern: String) -> [String] {
@@ -145,7 +152,8 @@ public struct SSHInspector: Sendable {
             else if text.contains("no matching key exchange method") { error = "No shared key exchange method" }
             else if text.contains("No route to host") { error = "No route to host" }
             else {
-                error = text.lineList.last { !$0.hasPrefix("debug") }.map(String.init) ?? "Failed (exit \(r.status))"
+                // ssh's own message can name the real address or HostName, so it isn't shown.
+                error = "Connection failed (exit \(r.status))"
             }
         }
         let verified = text.lineList.contains { $0.hasPrefix("debug1: Host '") && $0.contains("' is known and matches the ") }

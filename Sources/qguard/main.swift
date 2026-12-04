@@ -159,7 +159,7 @@ func printProbes(_ title: String, _ probes: [ProbeResult]) {
     guard !probes.isEmpty else { return }
     print(title)
     for p in probes {
-        print("  \(p.isPQ ? "PQ " : p.unverified == true ? "?? " : "-- ") \(p.host.padding(toLength: 22, withPad: " ", startingAt: 0)) \(p.label)")
+        print("  \(p.isPQ ? "PQ " : p.unverified == true ? "?? " : "-- ") \(clean(p.host).padding(toLength: 22, withPad: " ", startingAt: 0)) \(p.label)")
     }
 }
 

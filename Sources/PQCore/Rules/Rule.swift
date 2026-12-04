@@ -126,10 +126,13 @@ enum LoginShell {
         return ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
     }
 
+    /// The executable the shell would run (aliases and functions ignored). A marker separates the
+    /// answer from anything the startup files print.
     static func which(_ command: String, shell: String) -> String? {
-        let r = Shell.run(shell, ["-l", "-i", "-c", "command -v \(command)"], timeout: 20)
-        return r.stdout.lineList.map { $0.trimmingCharacters(in: .whitespaces) }
-            .last { $0.hasPrefix("/") }
+        let lookup = (shell as NSString).lastPathComponent == "bash" ? "type -P \(command)" : "whence -p \(command)"
+        let r = Shell.run(shell, ["-l", "-i", "-c", "printf 'QG-WHICH:%s\\n' \"$(\(lookup))\""], timeout: 20)
+        let answer = r.stdout.lineList.last { $0.hasPrefix("QG-WHICH:") }.map { String($0.dropFirst("QG-WHICH:".count)) }
+        return answer.flatMap { $0.hasPrefix("/") ? $0 : nil }
     }
 
     /// A GUI app never sees a ZDOTDIR set in ~/.zshenv, so ask zsh itself. Only for the real home

@@ -207,6 +207,28 @@ import Testing
         #expect(negated.contains("secret.megacorp.example") && negated.contains("bar.megacorp.example"))
     }
 
+    @Test func aHostThatWouldLoseAnAlgorithmIsCaught() {
+        let before = ["*": ["a", "b"], "legacy": ["dh-sha1"]]
+        let after = ["*": ["pq", "a", "b"], "legacy": ["pq", "a", "b"]]
+        #expect(SSHKexRule.losing(before: before, after: after) == ["legacy"])
+        #expect(SSHKexRule.losing(before: before, after: ["*": ["pq", "a", "b"], "legacy": ["dh-sha1"]]).isEmpty)
+    }
+
+    @Test func blockExemptionsAreReadBack() {
+        let block = SSHConfigText.makeBlock(directive: "KexAlgorithms ^a", exemptHosts: ["legacy", "*.corp"], date: "d")
+        #expect(SSHConfigText.blockExemptions(block.joined(separator: "\n") + "\nHost x\n") == ["legacy", "*.corp"])
+    }
+
+    @Test func includesAreFollowedToAnyDepth() throws {
+        let mac = try FakeMac()
+        let dir = mac.env.sshConfig.deletingLastPathComponent()
+        try mac.write(dir.appendingPathComponent("a.conf"), Data("Include \(dir.path)/b.conf\n".utf8))
+        try mac.write(dir.appendingPathComponent("b.conf"), Data("Include \(dir.path)/a.conf\nHost deep\n  KexAlgorithms x\n".utf8))
+        let texts = SSHInspector(env: mac.env).includedTexts("Include \(dir.path)/a.conf\n")
+        #expect(texts.count == 2)  // b.conf found, and the a.conf <-> b.conf loop doesn't recurse forever
+        #expect(texts.contains { $0.contains("Host deep") })
+    }
+
     @Test func outputIsKeptWhenABackgroundChildHoldsThePipe() {
         // Like a .zshrc that starts a background job: the answer must survive.
         let r = Shell.run("/bin/sh", ["-c", "echo /opt/homebrew/opt/curl/bin/curl; sleep 30 &"], timeout: 10)
