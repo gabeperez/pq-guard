@@ -53,6 +53,7 @@ public enum Shell {
 
         // terminationHandler + semaphore instead of waitUntilExit(): waitUntilExit spins a run loop,
         // which misbehaves on Swift concurrency threads (onboarding runs checks in detached tasks).
+        let started = Date()
         let exited = DispatchSemaphore(value: 0)
         process.terminationHandler = { _ in exited.signal() }
         do { try process.run() } catch {
@@ -82,6 +83,11 @@ public enum Shell {
         // A grandchild can keep the pipes open after the child exits; don't wait on it forever.
         _ = group.wait(timeout: .now() + 3)
 
+        if ProcessInfo.processInfo.environment["PQGUARD_TRACE"] != nil {
+            let line = String(format: "SHELL %.2fs status=%d timedOut=%@ %@ %@\n", Date().timeIntervalSince(started),
+                              process.terminationStatus, timedOut.isSet ? "yes" : "no", executable, arguments.joined(separator: " "))
+            FileHandle.standardError.write(Data(line.utf8))
+        }
         return ShellResult(
             status: process.terminationStatus,
             stdout: String(decoding: outBox.data, as: UTF8.self),
