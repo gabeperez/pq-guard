@@ -27,7 +27,7 @@ public final class CurlRule: PQRule, @unchecked Sendable {
 
     func pathBlock(_ prefix: String) -> [String] {
         [
-            "\(SSHConfigText.beginMarker) Homebrew curl first in PATH, for post-quantum TLS (added \(Dates.day())). Undo in PQ Guard, or delete through the end marker.",
+            "\(SSHConfigText.beginMarker) Homebrew curl first in PATH, for post-quantum TLS (added \(Dates.day())). Undo in Quantum Guard, or delete through the end marker.",
             "export PATH=\"\(prefix)/opt/curl/bin:$PATH\"",
             SSHConfigText.endMarker,
         ]
@@ -51,17 +51,17 @@ public final class CurlRule: PQRule, @unchecked Sendable {
         result.summary = pq ? "\(curl) negotiates \(kex)" : "\(curl) negotiates \(kex) (classical)"
         result.details = ["curl in a new Terminal: \(curl) (\(lib)), handshake kex=\(kex)"]
         if curl != "/usr/bin/curl" || !pq {
-            result.details.append("Scripts that call /usr/bin/curl by full path stay classical. PQ Guard can't change Apple's curl.")
+            result.details.append("Scripts that call /usr/bin/curl directly stay classical. Quantum Guard can't change Apple's curl.")
         }
 
         if !pq {
             if Self.brewPrefix() == nil {
                 result.fix = .needsPrerequisite
-                result.fixNote = "Install Homebrew first (brew.sh), then PQ Guard can switch curl."
+                result.fixNote = "Install Homebrew first (brew.sh), then Quantum Guard can switch curl."
             } else if LoginShell.profile(for: shell, home: ctx.env.home) == nil {
-                result.fixNote = "Your shell (\(shell)) isn't supported yet. Add Homebrew's curl to the front of PATH by hand."
+                result.fixNote = "Your shell (\(shell)) isn't supported. Put Homebrew's curl first in PATH by hand."
             } else if result.canUndo {
-                result.fixNote = "PQ Guard's PATH line is in place. Open a new Terminal window to pick it up."
+                result.fixNote = "Quantum Guard's PATH line is in place. Open a new Terminal window."
             } else {
                 result.fix = .available
             }
@@ -77,7 +77,7 @@ public final class CurlRule: PQRule, @unchecked Sendable {
         }
         let data = SafeFile.read(profile.url)
         let text = try SafeFile.editableText(data, name: "~/" + profile.url.lastPathComponent)
-        if SSHConfigText.containsBlock(text) { throw PQError.notApplicable("\(profile.url.lastPathComponent) already has PQ Guard's PATH line.") }
+        if SSHConfigText.containsBlock(text) { throw PQError.notApplicable("\(profile.url.lastPathComponent) already has Quantum Guard's PATH line.") }
         let block = pathBlock(prefix)
         let curlInstalled = FileManager.default.isExecutableFile(atPath: "\(prefix)/opt/curl/bin/curl")
 
@@ -90,10 +90,10 @@ public final class CurlRule: PQRule, @unchecked Sendable {
         return FixPlan(
             ruleId: spec.id,
             title: "Use Homebrew's curl in Terminal",
-            explanation: "Homebrew's curl is keg-only, so it isn't used until its folder comes first in PATH. The line goes at the end of your shell profile so it wins over earlier PATH changes. New Terminal windows pick it up.",
+            explanation: "Homebrew's curl is keg-only, so it needs to come first in PATH. The line goes at the end of your shell profile to win over earlier PATH changes. New Terminal windows use it.",
             steps: steps,
             warnings: [
-                "Scripts that call /usr/bin/curl by full path stay classical.",
+                "Scripts that call /usr/bin/curl directly stay classical.",
                 "Undo removes the PATH line. It doesn't uninstall Homebrew's curl.",
             ],
             requiresAdmin: false,

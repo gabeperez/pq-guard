@@ -62,7 +62,7 @@ public final class AppleTLSRule: PQRule, @unchecked Sendable {
                 r.status = .notPQ
                 r.summary = "A configuration profile turns post-quantum TLS off"
                 r.details = ["\(key) is set to true by a profile in /Library/Managed Preferences."]
-                r.fixNote = "Your admin or IT department controls this setting through a profile. Ask them to remove \(key)."
+                r.fixNote = "Your admin or IT department sets this with a profile. Ask them to remove \(key)."
             } else {
                 r.summary = "Offers X25519MLKEM768 by default"
                 r.details = ["A configuration profile sets \(key) to false, which keeps post-quantum TLS on."]
@@ -75,8 +75,8 @@ public final class AppleTLSRule: PQRule, @unchecked Sendable {
             r.summary = "\(key) is on, so Apple apps use classical TLS"
             r.details = ["Set at user level: defaults read \(domain) \(key) returns \(o.user?.raw ?? "1")."]
             if o.system == true {
-                r.details.append("It is also set in /Library/Preferences/\(domain).plist, for every user on this Mac.")
-                r.fixNote = "Removing only your setting would leave the machine-wide one in place. An admin can run: sudo defaults delete /Library/Preferences/\(domain) \(key)"
+                r.details.append("Also set for every user in /Library/Preferences/\(domain).plist.")
+                r.fixNote = "The machine-wide setting would still apply. An admin can run: sudo defaults delete /Library/Preferences/\(domain) \(key)"
             } else {
                 r.fix = .available
             }
@@ -87,13 +87,13 @@ public final class AppleTLSRule: PQRule, @unchecked Sendable {
             r.status = .notPQ
             r.summary = "\(key) is on for every user, so Apple apps use classical TLS"
             r.details = ["Set in /Library/Preferences/\(domain).plist."]
-            r.fixNote = "This is a machine-wide setting. An admin can remove it with: sudo defaults delete /Library/Preferences/\(domain) \(key)"
+            r.fixNote = "Machine-wide setting. An admin can run: sudo defaults delete /Library/Preferences/\(domain) \(key)"
             return r
         }
 
         r.summary = "Offers X25519MLKEM768 by default"
         if let user = o.user, user.asBool == nil {
-            r.details = ["\(key) has an unexpected value (\(user.raw)). PQ Guard treats it as not set."]
+            r.details = ["\(key) has an unexpected value (\(user.raw)). Quantum Guard treats it as not set."]
         } else {
             r.details = ["\(key) is not turned on."]
         }
@@ -108,12 +108,12 @@ public final class AppleTLSRule: PQRule, @unchecked Sendable {
         let o = observe(ctx)
         let check = Self.decide(o, spec: spec)
         guard check.fix == .available, let user = o.user else {
-            throw PQError.notApplicable(check.fixNote ?? "\(key) isn't turned on at user level, so there is nothing to change.")
+            throw PQError.notApplicable(check.fixNote ?? "\(key) isn't on at user level. Nothing to change.")
         }
         return FixPlan(
             ruleId: spec.id,
             title: "Turn post-quantum TLS back on for Apple apps",
-            explanation: "Removes the \(key) setting from your user preferences, so Apple's TLS stack goes back to its default and offers X25519MLKEM768. Only your user account is changed. Undo writes the old value back.",
+            explanation: "Removes \(key) from your user preferences, so Apple's TLS offers X25519MLKEM768 again. Only your user account changes. Undo writes the old value back.",
             steps: [PlanStep(
                 kind: .command,
                 title: "Remove \(key) from \(domain)",
@@ -121,8 +121,8 @@ public final class AppleTLSRule: PQRule, @unchecked Sendable {
                 preview: "$ \(Prefs.defaultsTool) delete \(domain) \(key)\n- \(key) = \(user.raw) (\(user.type))"
             )],
             warnings: [
-                "Apps that are already running may keep the old setting until you quit and reopen them.",
-                "Apple describes this switch as a compatibility fallback. If a server or app stops connecting afterwards, Undo restores the old value.",
+                "Running apps may keep the old setting until reopened.",
+                "Apple calls this a compatibility fallback. If something stops connecting, Undo restores the old value.",
             ],
             requiresAdmin: false,
             payload: ["previousType": user.type, "previousRaw": user.raw]
@@ -153,17 +153,17 @@ public final class AppleTLSRule: PQRule, @unchecked Sendable {
         let domain = record.extra["domain"] ?? domain
         let key = record.extra["key"] ?? key
         guard let type = record.extra["previousType"], let raw = record.extra["previousRaw"] else {
-            throw PQError.io("The record for this change is incomplete, so PQ Guard can't restore the old value.")
+            throw PQError.io("The record for this change is incomplete. Quantum Guard can't restore the old value.")
         }
         let previous = DefaultsValue(type: type, raw: raw)
         if let current = Prefs.readUser(domain: domain, key: key) {
             let message = current == previous
                 ? "\(key) is already back to its old value."
-                : "\(key) was set again after the fix (now \(current.raw)), so PQ Guard left it alone."
+                : "\(key) was set again after the fix (now \(current.raw)). Quantum Guard left it alone."
             return UndoReport(ruleId: spec.id, mode: .nothingToUndo, message: message, byteIdentical: nil)
         }
         guard let flag = previous.writeFlag else {
-            throw PQError.notApplicable("The old value had type \(type), which PQ Guard can't write back. It was: \(raw)")
+            throw PQError.notApplicable("The old value had type \(type), which Quantum Guard can't write back. It was: \(raw)")
         }
         // defaults prints booleans as 1/0; write them back in the form defaults accepts.
         let value = type == "boolean" ? ((previous.asBool ?? true) ? "true" : "false") : raw

@@ -139,7 +139,7 @@ Host other
         #expect(box.ssh().firstKex("*") == "mlkem768x25519-sha256")
         #expect(box.ssh().firstKex("box") == "mlkem768x25519-sha256")
         #expect(box.ssh().firstKex("legacy") == "diffie-hellman-group14-sha256")
-        // Top-level lines the user had stay global: "Match all" closes PQ Guard's block.
+        // Top-level lines the user had stay global: "Match all" closes Quantum Guard's block.
         let undo = try box.engine.undo("ssh-kex")
         #expect(undo.byteIdentical == true)
     }

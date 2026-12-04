@@ -1,15 +1,15 @@
-# PQ Guard roadmap
+# Quantum Guard roadmap
 
 Research done 2026-12-03 from vendor and primary sources, plus live probes from a macOS 27 test machine. Items marked *unverified* need a primary source before they ship as checks.
 
-## Where PQ Guard stands
+## Where Quantum Guard stands
 
 There are plenty of post-quantum tools, but none of them audit or fix the Mac itself:
 - **Enterprise inventory tools** (IBM Quantum Safe / Guardium, SandboxAQ AQtive Guard, Keyfactor AgileSec, QuSecure) inventory code and fleets.
 - **Open scanners** (pqcscan, testssl.sh, CBOMkit) probe remote servers or scan repos.
 - **Web checks** (Cloudflare, DigiCert) test one browser.
 
-PQ Guard's opening is "this Mac, checked locally, fixed safely".
+Quantum Guard's opening is "this Mac, checked locally, fixed safely".
 
 ## Findings that change the existing checks
 
@@ -17,7 +17,7 @@ PQ Guard's opening is "this Mac, checked locally, fixed safely".
 2. **Homebrew git doesn't help.** Its `git-remote-https` links Apple's `/usr/lib/libcurl`. The curl PATH fix doesn't reach git.
 3. **Azure DevOps SSH (`ssh.dev.azure.com`) is classical.** Add it to the git check as a known limit (report only).
 4. **Apple's TLS stack (URLSession, Network.framework, Safari) offers X25519MLKEM768 by default since macOS 26.** It can be quietly turned off by `AllowPQTLSFallback` in `com.apple.network.tls` Apple calls it a temporary compatibility switch.
-5. **ML-KEM-768 hybrids meet NIST guidance but not CNSA 2.0, which requires ML-KEM-1024.** PQ Guard must never claim CNSA 2.0.
+5. **ML-KEM-768 hybrids meet NIST guidance but not CNSA 2.0, which requires ML-KEM-1024.** Quantum Guard must never claim CNSA 2.0.
 
 ## Now (next release)
 
@@ -28,7 +28,7 @@ PQ Guard's opening is "this Mac, checked locally, fixed safely".
 | Firefox | Version 132+; `security.tls.enable_kyber`, `network.http.http3.enable_kyber`, `media.webrtc.enable_pq_hybrid_kex` in prefs/user.js; `policies.json` | Remove `false` lines from user.js (Firefox closed) | Same |
 | Runtime TLS libraries | `/usr/bin/python3` uses LibreSSL 2.8.3; Python/Node/Ruby `ssl` OpenSSL below 3.5; `GODEBUG=tlsmlkem=0` | PATH or version-manager default (user level) | Scripts and CLIs fetch data constantly |
 | `WarnWeakCrypto no` in ssh config | `ssh -G` | Remove the override | Hides the warning OpenSSH 10.1+ gives for non-PQ hosts |
-| Read-only CLI contract | `pqguard audit --json` with a documented schema and exit codes | n/a | Lets IT script it, and shows the GUI does nothing hidden |
+| Read-only CLI contract | `qguard audit --json` with a documented schema and exit codes | n/a | Lets IT script it, and shows the GUI does nothing hidden |
 | Honest compliance labels | Tag each result "NIST hybrid OK" vs "CNSA 2.0: no" | n/a | Prevents overclaiming |
 
 ## Next
@@ -63,7 +63,7 @@ PQ Guard's opening is "this Mac, checked locally, fixed safely".
 - **Signed rule packs.** Declarative checks and typed fix operations, never shell. Use TUF or ed25519 with a key separate from the app-update key, so coverage can grow without shipping code.
 - **Optional per-app TLS monitor.** A separate opt-in `NEFilterDataProvider` extension that peeks only at the ClientHello's supported groups. No MITM, no root certificate, no decryption. Whether Developer ID allows content filters is *unverified* (LuLu suggests it does).
 - **Keychain inventory.** Count RSA/ECC identities, especially S/MIME and client-auth certificates. Inventory only: Chrome is betting on Merkle Tree Certificates instead of PQ X.509 roots, with an MTC-only PQ root store planned for Q3 2027.
-- **mSCP-format rules**, so PQ Guard checks can sit in existing macOS compliance baselines.
+- **mSCP-format rules**, so Quantum Guard checks can sit in existing macOS compliance baselines.
 - **PQ SSH user keys.** OpenSSH 10.5 enabled `mldsa44-ed25519`. Servers need support, and signatures aren't harvest-now-decrypt-later exposed, so offer it as optional.
 
 ## Trust requirements (non-negotiable)

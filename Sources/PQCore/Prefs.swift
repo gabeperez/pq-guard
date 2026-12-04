@@ -14,7 +14,7 @@ public struct DefaultsValue: Codable, Sendable, Equatable {
 
     public var asBool: Bool? { Prefs.bool(from: raw) }
 
-    /// The `defaults write` type flag that recreates this value, or nil for types PQ Guard won't write.
+    /// The `defaults write` type flag that recreates this value, or nil for types Quantum Guard won't write.
     public var writeFlag: String? {
         switch type {
         case "boolean": return "-bool"

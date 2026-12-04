@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build a signed, notarized, stapled DMG for GitHub Releases.
 #
-#   NOTARY_PROFILE=<profile> ./release.sh       full release → dist/PQ-Guard-<version>.dmg
+#   NOTARY_PROFILE=<profile> ./release.sh       full release → dist/Quantum-Guard-<version>.dmg
 #   SKIP_NOTARIZE=1 ./release.sh                signed DMG only, to check the layout
 #
 # Also writes dist/appcast.xml (Sparkle feed), signed with the EdDSA key in the login keychain.
@@ -13,7 +13,7 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Info.plist)"
 STAGE="$(mktemp -d)"
-DMG="dist/PQ-Guard-$VERSION.dmg"
+DMG="dist/Quantum-Guard-$VERSION.dmg"
 trap 'rm -rf "$STAGE"' EXIT
 
 # Installed copies only update to a higher CFBundleVersion, so catch a forgotten bump up front.
@@ -21,11 +21,11 @@ BUILD="$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' Info.plist)"
 if [ "${SKIP_NOTARIZE:-0}" != "1" ]; then
     command -v gh >/dev/null || { echo "✗ gh is needed to check earlier releases." >&2; exit 1; }
     gh auth status >/dev/null 2>&1 || { echo "✗ gh isn't signed in (gh auth login)." >&2; exit 1; }
-    if gh release view "v$VERSION" -R gabeperez/pq-guard >/dev/null 2>&1 \
+    if gh release view "v$VERSION" -R gabeperez/quantum-guard >/dev/null 2>&1 \
        || git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null 2>&1; then
         echo "✗ v$VERSION already exists. Bump CFBundleShortVersionString and CFBundleVersion in Info.plist." >&2; exit 1
     fi
-    LAST_BUILD="$( (curl -fsSL https://github.com/gabeperez/pq-guard/releases/latest/download/appcast.xml 2>/dev/null || true) \
+    LAST_BUILD="$( (curl -fsSL https://github.com/gabeperez/quantum-guard/releases/latest/download/appcast.xml 2>/dev/null || true) \
         | sed -n 's/.*<sparkle:version>\([0-9]*\)<.*/\1/p' | head -1)"
     if [ -z "$LAST_BUILD" ]; then
         echo "! Couldn't read the released appcast; check CFBundleVersion ($BUILD) is higher than the last release by hand." >&2
@@ -43,7 +43,7 @@ notarize() {
 }
 
 ./build.sh "$STAGE"
-APP="$STAGE/PQ Guard.app"
+APP="$STAGE/Quantum Guard.app"
 DEVID="$(codesign -dvv "$APP" 2>&1 | sed -n 's/^Authority=\(Developer ID Application:.*\)/\1/p' | head -1)"
 
 # The app gets its own ticket, so it opens offline even after it's copied out of the DMG.
@@ -60,7 +60,7 @@ mkdir -p dist
 rm -f "$DMG"
 uvx --quiet dmgbuild -s packaging/dmg_settings.py \
     -D app="$APP" -D background="$STAGE/background.tiff" -D icon="$ROOT/AppIcon.icns" \
-    "PQ Guard" "$DMG"
+    "Quantum Guard" "$DMG"
 codesign --force --timestamp --sign "$DEVID" "$DMG"
 notarize "$DMG" "$DMG"
 
@@ -80,8 +80,8 @@ mkdir -p "$STAGE/appcast"
 rm -f dist/appcast.xml   # the feed only needs the latest release; start fresh so stale test runs don't linger
 cp "$DMG" "$STAGE/appcast/"
 "$SPARKLE_BIN/generate_appcast" \
-    --download-url-prefix "https://github.com/gabeperez/pq-guard/releases/download/v$VERSION/" \
-    --link "https://github.com/gabeperez/pq-guard" \
+    --download-url-prefix "https://github.com/gabeperez/quantum-guard/releases/download/v$VERSION/" \
+    --link "https://github.com/gabeperez/quantum-guard" \
     --maximum-deltas 0 \
     -o dist/appcast.xml "$STAGE/appcast"
 for want in "sparkle:version>$BUILD<" "sparkle:shortVersionString>$VERSION<" "sparkle:minimumSystemVersion>15.0<" \
@@ -94,4 +94,4 @@ echo "✓ $DMG"
 echo "✓ dist/appcast.xml"
 echo
 echo "Publish (the app's feed URL is releases/latest/download/appcast.xml, so upload both files):"
-echo "  gh release create v$VERSION $DMG dist/appcast.xml --title \"PQ Guard $VERSION\""
+echo "  gh release create v$VERSION $DMG dist/appcast.xml --title \"Quantum Guard $VERSION\""

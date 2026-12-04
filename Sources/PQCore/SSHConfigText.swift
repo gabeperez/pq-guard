@@ -1,10 +1,13 @@
 import Foundation
 
-/// Read-only parsing plus the exact text edits PQ Guard makes to ssh_config files.
+/// Read-only parsing plus the exact text edits Quantum Guard makes to ssh_config files.
 /// Lines are split on "\n" and re-joined with "\n", so untouched bytes round-trip exactly.
 public enum SSHConfigText {
-    public static let beginMarker = "# PQ Guard:"
-    public static let endMarker = "# PQ Guard end"
+    public static let beginMarker = "# Quantum Guard:"
+    public static let endMarker = "# Quantum Guard end"
+    /// Markers written before the rename (0.3.0). Still recognized so those blocks can be found and undone.
+    static let legacyBeginMarker = "# PQ Guard:"
+    static let legacyEndMarker = "# PQ Guard end"
 
     public struct Directive: Sendable {
         public var keyword: String  // lowercased
@@ -114,8 +117,14 @@ public enum SSHConfigText {
         text.components(separatedBy: "\n").contains { isBegin($0) || isEnd($0) }
     }
 
-    static func isBegin(_ line: String) -> Bool { line.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix(beginMarker) }
-    static func isEnd(_ line: String) -> Bool { line.trimmingCharacters(in: .whitespacesAndNewlines) == endMarker }
+    static func isBegin(_ line: String) -> Bool {
+        let t = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.hasPrefix(beginMarker) || t.hasPrefix(legacyBeginMarker)
+    }
+    static func isEnd(_ line: String) -> Bool {
+        let t = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t == endMarker || t == legacyEndMarker
+    }
 
     /// A Host pattern safe to write unquoted into `Match originalhost`. A quoted name with spaces
     /// would split into extra Match criteria there, and `exec` among them runs a command.
@@ -127,7 +136,7 @@ public enum SSHConfigText {
 
     public static func makeBlock(directive: String, exemptHosts: [String], date: String) -> [String] {
         let exemptHosts = exemptHosts.filter(isPlainHostPattern)
-        let begin = "\(beginMarker) prefer post-quantum key exchange (added \(date)). Undo in PQ Guard, or delete through the end marker."
+        let begin = "\(beginMarker) prefer post-quantum key exchange (added \(date)). Undo in Quantum Guard, or delete through the end marker."
         if exemptHosts.isEmpty {
             return [begin, directive, endMarker]
         }

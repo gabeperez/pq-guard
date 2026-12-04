@@ -61,19 +61,19 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
             }
         }
         if let pinned = Optional(SSHConfigText.pinnedKexHosts(text)), !pinned.hosts.isEmpty {
-            result.details.append("Your config sets KexAlgorithms for: \(pinned.hosts.joined(separator: ", ")). The fix leaves those hosts alone.")
+            result.details.append("Your config sets KexAlgorithms for: \(pinned.hosts.joined(separator: ", ")). The fix leaves them alone.")
         }
 
         let blockPresent = SSHConfigText.containsBlock(text)
         if result.canUndo && !blockPresent {
-            result.fixNote = "PQ Guard's lines were removed from ~/.ssh/config by hand. PQ Guard won't add them back on its own."
+            result.fixNote = "Quantum Guard's lines were removed from ~/.ssh/config by hand. Quantum Guard won't re-add them on its own."
         }
         if result.status != .pq && !blockPresent && usableDirective(ctx) == nil {
             result.fixNote = "This Mac's OpenSSH has no post-quantum key exchange yet. A macOS update adds it."
         } else if result.status != .pq && !blockPresent {
             result.fix = .available
         } else if result.status != .pq && blockPresent {
-            result.fixNote = "PQ Guard's line is present but something earlier in the config overrides it."
+            result.fixNote = "Quantum Guard's line is there, but an earlier line overrides it."
         }
         return result
     }
@@ -82,7 +82,7 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
         let (_, sha) = readConfig(ctx.env)
         let text = try SafeFile.editableText(SafeFile.read(ctx.env.sshConfig), name: "~/.ssh/config")
         if SSHConfigText.containsBlock(text) {
-            throw PQError.notApplicable("~/.ssh/config already has PQ Guard's line.")
+            throw PQError.notApplicable("~/.ssh/config already has Quantum Guard's line.")
         }
         // Hosts pinned in included files count too: the line at the top would override them as well.
         var pinned = SSHConfigText.pinnedKexHosts(text)
@@ -94,7 +94,7 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
         }
         let unusual = pinned.hosts.filter { !SSHConfigText.isPlainHostPattern($0) }
         guard unusual.isEmpty else {
-            throw PQError.notApplicable("A Host line in your SSH config has a name PQ Guard can't safely copy (\(unusual.count) found, for example one with spaces or quotes). Edit ~/.ssh/config by hand instead.")
+            throw PQError.notApplicable("\(unusual.count) Host name(s) in your SSH config can't be copied safely (for example, ones with spaces or quotes). Edit ~/.ssh/config by hand.")
         }
         guard let directive = usableDirective(ctx) else {
             throw PQError.notApplicable("This Mac's OpenSSH has no post-quantum key exchange yet. A macOS update adds it.")
@@ -107,25 +107,25 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
             warnings.append("\(ctx.env.sshConfig.path) is a link; the change is written to \(target.path).")
         }
         if !SSHConfigText.includes(text).isEmpty {
-            warnings.append("The line goes above your Include lines, because in ssh_config the first value wins.")
+            warnings.append("The line goes above your Include lines. In ssh_config, the first value wins.")
         }
         if !pinned.hosts.isEmpty {
             warnings.append("Hosts with their own KexAlgorithms line keep it: \(pinned.hosts.joined(separator: ", ")).")
         }
         if pinned.wildcardHostBlock {
-            warnings.append("A Host * block in your config sets KexAlgorithms. PQ Guard's line comes first, so it replaces that setting for the hosts it covers.")
+            warnings.append("A Host * block in your config sets KexAlgorithms. Quantum Guard's line comes first and overrides it.")
         }
         if pinned.inMatchBlock {
-            warnings.append("A Match block in your config sets KexAlgorithms. It will be overridden for the hosts it matches.")
+            warnings.append("A Match block in your config sets KexAlgorithms. Quantum Guard's line overrides it.")
         }
         if sha == nil {
-            warnings.append("~/.ssh/config doesn't exist yet. PQ Guard will create it with permissions 600.")
+            warnings.append("~/.ssh/config doesn't exist yet. Quantum Guard will create it with permissions 600.")
         }
 
         return FixPlan(
             ruleId: spec.id,
             title: "Prefer post-quantum SSH key exchange",
-            explanation: "Adds one KexAlgorithms line at the top of ~/.ssh/config, between two marker comments so PQ Guard can find it again. The ^ puts the post-quantum hybrids first and keeps every classical algorithm behind them, so servers without post-quantum support still connect. No system files change and no admin password is needed.",
+            explanation: "Adds one KexAlgorithms line at the top of ~/.ssh/config, between two marker comments. The ^ puts post-quantum algorithms first and keeps the classical ones as fallback, so older servers still connect. No system files change. No admin password needed.",
             steps: [PlanStep(kind: .editFile, title: "Edit ~/.ssh/config", path: target.path, preview: Preview.insertion(block, before: text))],
             warnings: warnings,
             requiresAdmin: false,

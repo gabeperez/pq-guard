@@ -37,7 +37,7 @@ public enum SafeFile {
     public static func editableText(_ data: Data?, name: String) throws -> String {
         guard let data else { return "" }
         guard let text = String(data: data, encoding: .utf8) else {
-            throw PQError.notApplicable("\(name) contains text that isn't UTF-8, so PQ Guard won't edit it. Nothing was changed.")
+            throw PQError.notApplicable("\(name) contains text that isn't UTF-8, so Quantum Guard won't edit it. Nothing was changed.")
         }
         return text
     }

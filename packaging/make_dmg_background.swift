@@ -72,7 +72,7 @@ func text(_ s: String, size: CGFloat, weight: NSFont.Weight, color: NSColor, top
     let h = str.size().height
     str.draw(in: CGRect(x: 0, y: y(top) - h, width: W, height: h))
 }
-text("Drag PQ Guard into Applications", size: 15, weight: .semibold,
+text("Drag Quantum Guard into Applications", size: 15, weight: .semibold,
      color: NSColor(red: 0.12, green: 0.13, blue: 0.15, alpha: 1), top: 26)
 text("Then open it from Applications. The setup guide starts on its own.", size: 12, weight: .regular,
      color: NSColor(red: 0.36, green: 0.37, blue: 0.40, alpha: 1), top: 50)

@@ -369,7 +369,7 @@ struct StepRail: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 Image(nsImage: statusImage(.pq, pointSize: 18))
-                Text("PQ Guard").font(.headline)
+                Text("Quantum Guard").font(.headline)
             }
             .padding(.bottom, 22)
 
@@ -417,19 +417,19 @@ struct WelcomeStep: View {
         VStack(alignment: .leading, spacing: 0) {
             StepHeader(
                 title: "Make this Mac quantum-secure",
-                subtitle: "Encrypted traffic recorded today could be decrypted later by a quantum computer. Newer key exchange (ML-KEM) closes that gap, and most of it is already installed on your Mac but switched off or unused."
+                subtitle: "Traffic recorded today could be decrypted later by a quantum computer. Your Mac already supports the fix (ML-KEM), but it's often off."
             )
             VStack(alignment: .leading, spacing: 16) {
                 Promise(icon: "magnifyingglass", title: "Find the gaps",
-                        text: "Checks SSH, curl, git, this Mac's SSH server, Apple's TLS setting and your browsers, asking the tools themselves what they would negotiate.")
+                        text: "Asks SSH, curl, git, this Mac's SSH server, Apple TLS and your browsers what they would negotiate.")
                 Promise(icon: "doc.text.magnifyingglass", title: "Show every change first",
-                        text: "You see the exact lines before anything is written. Nothing changes without your OK.")
+                        text: "See the exact lines first. Nothing changes without your OK.")
                 Promise(icon: "arrow.uturn.backward", title: "Keep it reversible",
-                        text: "Each change gets a timestamped backup and is checked before it's saved. Undo restores the original byte for byte.")
+                        text: "Every change is backed up and checked before saving. Undo restores the original exactly.")
                 Promise(icon: "key.slash", title: "Never send your secrets",
-                        text: "Connection tests turn off every login method, so no key or password leaves this Mac.")
+                        text: "Connection tests disable all login methods. No key or password leaves this Mac.")
             }
-            Text("Context: on Dec 2, 2026, the NSA, CISA and the White House cyber office urged a faster move to post-quantum cryptography, and major tech companies publicly backed that guidance.")
+            Text("On Dec 2, 2026, the NSA, CISA and the White House cyber office urged a faster move to post-quantum cryptography. Major tech companies backed it.")
                 .font(.caption).foregroundStyle(.secondary).padding(.top, 26)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -456,7 +456,7 @@ struct ScanStep: View {
         VStack(alignment: .leading, spacing: 0) {
             StepHeader(
                 title: flow.scanDone ? scanHeadline : "Scanning…",
-                subtitle: flow.scanDone ? "Here's what each part of this Mac negotiates today." : "Asking ssh, curl and git what they would actually use. This takes a few seconds."
+                subtitle: flow.scanDone ? "What this Mac negotiates today." : "Asking ssh, curl and git what they would use. Takes a few seconds."
             )
             VStack(spacing: 0) {
                 ForEach(flow.engine.rules.map(\.spec), id: \.id) { spec in
@@ -509,8 +509,8 @@ struct FixesStep: View {
             StepHeader(
                 title: flow.fixable.isEmpty ? "No fixes to apply" : "Review the fixes",
                 subtitle: flow.fixable.isEmpty
-                    ? "Nothing here needs a change from PQ Guard. The next steps cover anything only you can do."
-                    : "These are user-level changes with a backup and Undo. Expand one to see the exact lines."
+                    ? "Nothing to fix here. Next: steps only you can do."
+                    : "Each change has a backup and Undo. Expand one to see the exact lines."
             )
             if flow.preparing {
                 HStack { ProgressView().controlSize(.small); Text("Preparing the changes…").foregroundStyle(.secondary) }
@@ -594,7 +594,7 @@ struct ApplyStep: View {
                 title: flow.applying ? "Applying…" : flow.applyHeader,
                 subtitle: flow.applying
                     ? "Each change is backed up, checked, then saved. SSH is tested against github.com, gitlab.com and bitbucket.org before and after."
-                    : "Here's what changed. Every item can be undone from the menu."
+                    : "Here's what changed. Undo any item from the menu."
             )
             VStack(spacing: 10) {
                 ForEach(flow.ruleOrder.filter { flow.progress[$0] != nil }, id: \.self) { id in
@@ -661,14 +661,14 @@ extension YourStepsStep {
         let ready = flow.userSteps.count - setup
         switch (setup, ready) {
         case (0, 0):
-            return ("Nothing left for you to do", "Everything PQ Guard can check is handled.")
+            return ("Nothing left for you to do", "Everything Quantum Guard can check is handled.")
         case (_, 0):
-            return ("A few steps only you can do", "These happen in your accounts, so PQ Guard can't do them for you. Each one takes about a minute.")
+            return ("A few steps only you can do", "These happen in your accounts. Each takes about a minute.")
         case (0, _):
             return (ready == 1 ? "One more fix is ready" : "More fixes are ready",
-                    "These became possible after the first fixes. Review the change and apply it, or do it later from the menu.")
+                    "The first fixes made these possible. Apply now or later from the menu.")
         default:
-            return ("Finish up", "Some of these happen in your accounts, so only you can do them. PQ Guard can apply the rest now.")
+            return ("Finish up", "Some happen in your accounts. Quantum Guard can apply the rest now.")
         }
     }
 }
@@ -752,11 +752,11 @@ struct ProtectStep: View {
         VStack(alignment: .leading, spacing: 0) {
             StepHeader(
                 title: "Stay protected",
-                subtitle: "macOS updates and other apps can quietly undo this. PQ Guard re-checks on its own and tells you when something slips."
+                subtitle: "macOS updates and other apps can undo these fixes. Quantum Guard re-checks and tells you."
             )
             VStack(spacing: 0) {
-                SettingRow(title: "Open PQ Guard at login",
-                           detail: "Re-checks at login, after macOS updates, on wake, every 6 hours, and when ~/.ssh or /etc/ssh changes.") {
+                SettingRow(title: "Open Quantum Guard at login",
+                           detail: "Re-checks at login, on wake, after macOS updates, every 6 hours, and when ~/.ssh or /etc/ssh changes.") {
                     Toggle("", isOn: Binding(get: { app.launchAtLogin }, set: { app.setLaunchAtLogin($0) }))
                         .toggleStyle(.switch).labelsHidden().disabled(app.sandboxed)
                 }
@@ -773,7 +773,7 @@ struct ProtectStep: View {
                 }
                 Divider()
                 SettingRow(title: "Re-apply the SSH fix automatically",
-                           detail: "Applies it on its own if it's ever needed and PQ Guard hasn't applied it before. Never re-applies something you undid or removed.") {
+                           detail: "Applies it when needed, if it was never applied before. Never re-applies anything you undid or removed.") {
                     Toggle("", isOn: $app.autoApply).toggleStyle(.switch).labelsHidden()
                 }
             }
@@ -810,8 +810,8 @@ struct DoneStep: View {
             StepHeader(
                 title: remaining.isEmpty ? "This Mac is quantum-secure" : "Nearly there",
                 subtitle: remaining.isEmpty
-                    ? "Every area PQ Guard checks now prefers post-quantum key exchange."
-                    : "What's left is listed below. The menu bar icon shows it, and you can finish any time."
+                    ? "Every area Quantum Guard checks now prefers post-quantum key exchange."
+                    : "What's left is below. Finish any time from the menu bar."
             )
             HStack(spacing: 24) {
                 ScoreBlock(label: "Before", value: flow.beforeProtected, total: total, tint: .secondary)

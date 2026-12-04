@@ -1,4 +1,4 @@
-# dmgbuild layout for the PQ Guard installer window.
+# dmgbuild layout for the Quantum Guard installer window.
 # Run through release.sh, which passes: app, background, icon.
 import os.path
 

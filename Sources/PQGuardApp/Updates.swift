@@ -29,7 +29,7 @@ final class Updates: ObservableObject {
         set { objectWillChange.send(); updater.automaticallyDownloadsUpdates = newValue }
     }
 
-    /// Bound to Settings. When off, PQ Guard makes no update requests unless you click Check for Updates.
+    /// Bound to Settings. When off, Quantum Guard makes no update requests unless you click Check for Updates.
     var checkDaily: Bool {
         get { updater.automaticallyChecksForUpdates }
         set { objectWillChange.send(); updater.automaticallyChecksForUpdates = newValue }
@@ -75,7 +75,7 @@ struct UpdatesSettingsSection: View {
             Toggle("Install updates automatically", isOn: Binding(get: { updates.installAutomatically },
                                                                   set: { updates.installAutomatically = $0 }))
                 .disabled(!updates.started || !updates.checkDaily)
-            Text("The check downloads one small file from this project's GitHub Releases. When automatic installs are off, PQ Guard asks first.")
+            Text("Checks download one small file from this project's GitHub Releases. With automatic installs off, Quantum Guard asks first.")
                 .font(.caption).foregroundStyle(.secondary)
             LabeledContent("") {
                 Button("Check for Updates…") { updates.checkForUpdates() }.disabled(!updates.canCheck)
@@ -84,7 +84,7 @@ struct UpdatesSettingsSection: View {
     }
 }
 
-/// PQ Guard is a menu bar app with no Dock icon, so a scheduled update alert would open behind
+/// Quantum Guard is a menu bar app with no Dock icon, so a scheduled update alert would open behind
 /// other windows. Sparkle's gentle reminders hand that moment to us: bring the app forward first.
 final class UpdateReminders: NSObject, SPUStandardUserDriverDelegate {
     var supportsGentleScheduledUpdateReminders: Bool { true }

@@ -2,23 +2,23 @@ import Foundation
 import PQCore
 
 let usage = """
-pqguard: find where this Mac isn't using post-quantum cryptography, and fix it safely.
+qguard: find and safely fix what keeps this Mac from being quantum-secure.
 
 Usage:
-  pqguard audit [--json] [--fresh]        Check every rule
-  pqguard plan <rule>                     Show the exact change a fix would make
-  pqguard fix <rule> [--yes] [--live] [--mine]
+  qguard audit [--json] [--fresh]        Check every rule
+  qguard plan <rule>                     Show the exact change a fix would make
+  qguard fix <rule> [--yes] [--live] [--mine]
                                           Review, then apply (asks unless --yes).
                                           --live probes github.com, gitlab.com and bitbucket.org
                                           before and after, and rolls back on any regression.
                                           --mine adds your own Host aliases to the live test.
-  pqguard verify [--mine] [host ...]      Live SSH key-exchange test (no keys or passwords are sent)
-  pqguard undo <rule>                     Restore the original
-  pqguard rules                           List rules
+  qguard verify [--mine] [host ...]      Live SSH key-exchange test (no keys or passwords are sent)
+  qguard undo <rule>                     Restore the original
+  qguard rules                           List rules
 
 Options:
-  --config PATH     Use this ssh config instead of ~/.ssh/config (for testing on a copy)
-  --state-dir PATH  Keep state and backups here instead of ~/Library/Application Support/PQ Guard
+  --config PATH     Use this ssh config instead of ~/.ssh/config (test on a copy)
+  --state-dir PATH  Keep state and backups here instead of ~/Library/Application Support/Quantum Guard
 
 Rules: ssh-kex, curl-path, git-https, remote-login, apple-tls, browsers
 """
@@ -61,10 +61,10 @@ func emit<T: Encodable>(_ value: T) {
     print(String(decoding: try! enc.encode(value), as: UTF8.self))
 }
 
-/// `pqguard audit --json`. Documented in docs/cli-json.md; bump schemaVersion on any breaking change.
+/// `qguard audit --json`. Documented in docs/cli-json.md; bump schemaVersion on any breaking change.
 struct AuditOutput: Encodable {
     let schemaVersion = 1
-    let tool = "pqguard"
+    let tool = "qguard"
     let version: String
     let generatedAt = Date()
     let checks: [CheckResult]
@@ -72,7 +72,7 @@ struct AuditOutput: Encodable {
 
     init(_ checks: [CheckResult]) {
         self.checks = checks
-        // The CLI lives in PQ Guard.app/Contents/Helpers, so the app's Info.plist is one level up.
+        // The CLI lives in Quantum Guard.app/Contents/Helpers, so the app's Info.plist is one level up.
         let exe = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
         let plist = exe.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Info.plist")
         version = (NSDictionary(contentsOf: plist)?["CFBundleShortVersionString"] as? String) ?? "dev"
@@ -107,12 +107,12 @@ func printCheck(_ c: CheckResult) {
         for h in c.hosts { print("          \(h.isPQ ? "PQ " : "-- ") \(h.host): \(h.firstAlgorithm ?? "?") first") }
     }
     switch c.fix {
-    case .available: print("          Fix available: pqguard fix \(c.id)")
-    case .adminRequired: print("          Fix available (admin password): pqguard fix \(c.id)")
+    case .available: print("          Fix available: qguard fix \(c.id)")
+    case .adminRequired: print("          Fix available (admin password): qguard fix \(c.id)")
     default: break
     }
     if let note = c.fixNote { print("          Note: \(note)") }
-    if c.canUndo { print("          Undo: pqguard undo \(c.id)") }
+    if c.canUndo { print("          Undo: qguard undo \(c.id)") }
 }
 
 /// With --json, stdout carries only the JSON report, so the human-readable plan goes to stderr.
@@ -141,7 +141,7 @@ func printProbes(_ title: String, _ probes: [ProbeResult]) {
 }
 
 func fail(_ error: Error) -> Never {
-    FileHandle.standardError.write(Data("pqguard: \(error.localizedDescription)\n".utf8))
+    FileHandle.standardError.write(Data("qguard: \(error.localizedDescription)\n".utf8))
     exit(1)
 }
 

@@ -26,7 +26,7 @@ func statusImage(_ level: CheckStatus?, pointSize: CGFloat = 15) -> NSImage {
     }
     var config = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .medium)
     if let color { config = config.applying(.init(hierarchicalColor: color)) }
-    let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "PQ Guard: \(level?.label ?? "checking")")?
+    let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Quantum Guard: \(level?.label ?? "checking")")?
         .withSymbolConfiguration(config) ?? NSImage()
     image.isTemplate = color == nil
     return image
@@ -333,7 +333,7 @@ struct ProtectedRow: View {
                     Text(check.summary).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     DetailsList(check: check)
                     if check.canUndo {
-                        Button("Undo PQ Guard's change") { model.undo(check.id) }.controlSize(.small).disabled(model.changing)
+                        Button("Undo Quantum Guard's change") { model.undo(check.id) }.controlSize(.small).disabled(model.changing)
                     }
                 }
                 .padding(.leading, 28)
@@ -469,7 +469,7 @@ struct ReviewView: View {
                 HStack { ProgressView().controlSize(.small); Text("Preparing the change…") }
                     .frame(maxWidth: .infinity, minHeight: 120)
             } else if let error = model.planError {
-                Label("Can't offer this fix right now", systemImage: "exclamationmark.triangle.fill").font(.title3.bold())
+                Label("Fix not available right now", systemImage: "exclamationmark.triangle.fill").font(.title3.bold())
                 Text(error).fixedSize(horizontal: false, vertical: true)
                 HStack { Spacer(); Button("Close") { dismissWindow(id: "review") }.keyboardShortcut(.defaultAction) }
             } else if let report = model.applyReport {
@@ -477,7 +477,7 @@ struct ReviewView: View {
             } else if let plan = model.plan {
                 PlanView(plan: plan) { dismissWindow(id: "review") }
             } else {
-                Text("Choose a fix from the PQ Guard menu.").foregroundStyle(.secondary)
+                Text("Choose a fix from the Quantum Guard menu.").foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 120)
             }
         }
@@ -520,7 +520,7 @@ struct PlanView: View {
                     Toggle("Test github.com, gitlab.com and bitbucket.org before and after", isOn: $model.liveTestOnFix)
                     Toggle("Also test the hosts in my SSH config", isOn: $model.includeMyHosts)
                         .disabled(!model.liveTestOnFix)
-                    Text("The test connects without sending any key or password. If a host that connected before the change fails after it, PQ Guard restores the backup.")
+                    Text("No key or password is sent. If a host stops connecting after the change, Quantum Guard restores the backup.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -531,8 +531,8 @@ struct PlanView: View {
 
             HStack {
                 Text(plan.ruleId == Engine.hostRemovalId
-                     ? "A timestamped backup is kept. Restore it from Settings."
-                     : "A timestamped backup is kept, and Undo is in the menu.").font(.caption).foregroundStyle(.secondary)
+                     ? "A backup is kept. Restore it from Settings."
+                     : "A backup is kept. Undo is in the menu.").font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 if model.applying || model.changing { ProgressView().controlSize(.small) }
                 Button("Cancel", action: close).keyboardShortcut(.cancelAction)
@@ -618,7 +618,7 @@ struct ResultView: View {
             }
 
             HStack {
-                Text(report.rolledBack ? "Your original file is back in place." : "Undo any time from the PQ Guard menu.")
+                Text(report.rolledBack ? "Your original file is back in place." : "Undo any time from the Quantum Guard menu.")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("Done", action: close).keyboardShortcut(.defaultAction)
@@ -650,20 +650,20 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Open PQ Guard at login", isOn: Binding(get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) })).disabled(model.sandboxed)
-                Text("PQ Guard re-checks at login, after macOS updates, on wake, every 6 hours, and whenever ~/.ssh or /etc/ssh changes.")
+                Toggle("Open Quantum Guard at login", isOn: Binding(get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) })).disabled(model.sandboxed)
+                Text("Re-checks at login, on wake, after macOS updates, every 6 hours, and when ~/.ssh or /etc/ssh changes.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Fixes") {
                 Toggle("Apply the SSH fix automatically", isOn: $model.autoApply)
-                Text("Off by default. When on, PQ Guard applies only the verified SSH fix, with the same backup, validation and live test. It never re-applies a fix you undid or removed by hand.")
+                Text("Off by default. Applies only the verified SSH fix, with the same backup, validation and live test. Never re-applies a fix you undid or removed.")
                     .font(.caption).foregroundStyle(.secondary)
                 Toggle("Live-test hosts when applying the SSH fix", isOn: $model.liveTestOnFix)
                 Toggle("Include the hosts in my SSH config", isOn: $model.includeMyHosts)
             }
             Section("Live test hosts") {
                 if model.hiddenHosts.isEmpty {
-                    Text("No hidden hosts. Use the ⋯ menu next to a host in the live test to hide it.")
+                    Text("No hidden hosts. Hide one from its ⋯ menu in the live test.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 ForEach(model.hiddenHosts, id: \.self) { host in

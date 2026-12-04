@@ -2,7 +2,7 @@ import Foundation
 
 public struct PQEnvironment: Sendable {
     public var home: URL
-    /// The user SSH config PQ Guard reads and edits.
+    /// The user SSH config Quantum Guard reads and edits.
     public var sshConfig: URL
     /// Where state, backups and temp files live.
     public var stateDir: URL
@@ -50,7 +50,7 @@ public struct PQEnvironment: Sendable {
             env.editableRules = ["ssh-kex", "ssh-host-removal"]
             // Never share the real Undo records with a test run.
             // Never share the real Undo records, but keep one stable folder per config copy so a
-            // later `pqguard --config <copy> undo` finds what `fix` recorded.
+            // later `qguard --config <copy> undo` finds what `fix` recorded.
             if stateDir == nil {
                 let id = SafeFile.sha256(Data(sshConfig!.standardizedFileURL.path.utf8)).prefix(12)
                 env.stateDir = support.appendingPathComponent("PQ Guard/test-runs/\(id)", isDirectory: true)

@@ -69,7 +69,7 @@ public final class Engine: @unchecked Sendable {
     /// and restore the backup if any host that connected before no longer does.
     func checkEditable(_ id: String) throws {
         if let allowed = env.editableRules, !allowed.contains(id) {
-            throw PQError.notApplicable("Test mode only edits the copied SSH config, so this fix isn't applied here.")
+            throw PQError.notApplicable("Test mode only edits the copied SSH config. This fix is skipped.")
         }
     }
 
@@ -98,7 +98,7 @@ public final class Engine: @unchecked Sendable {
                 report.message = "Rolled back: \(hosts) connected before the change but not after. \(undo.message)"
             } catch {
                 // The change is still in place; say so instead of failing with only the undo error.
-                report.message = "\(hosts) connected before the change but not after, and putting the file back failed: \(error.localizedDescription) The change is still applied. Backup: \(record.backupPath ?? "none")"
+                report.message = "\(hosts) connected before the change but not after. Restoring the file failed: \(error.localizedDescription) The change is still applied. Backup: \(record.backupPath ?? "none")"
             }
         } else {
             let pq = report.after.filter(\.isPQ).count
@@ -128,15 +128,15 @@ public final class Engine: @unchecked Sendable {
         }
         let target = (try? SafeFile.resolveTarget(env.sshConfig)) ?? env.sshConfig
         let names = removal.removed.joined(separator: ", ")
-        var warnings = ["\"Could not resolve the host name\" often just means Tailscale or a VPN is off, not that the machine is gone."]
+        var warnings = ["\"Could not resolve the host name\" often just means Tailscale or a VPN is off."]
         let removedIncludes = removal.preview.filter { $0.hasPrefix("- ") && SSHConfigText.directives(String($0.dropFirst(2))).first?.keyword == "include" }
         if !removedIncludes.isEmpty {
-            warnings.append("An Include line inside this block is removed with it (it only applied to these hosts): \(removedIncludes.map { $0.dropFirst(2).trimmingCharacters(in: .whitespaces) }.joined(separator: ", ")).")
+            warnings.append("Include lines inside this block are removed too: \(removedIncludes.map { $0.dropFirst(2).trimmingCharacters(in: .whitespaces) }.joined(separator: ", ")).")
         }
         return FixPlan(
             ruleId: Self.hostRemovalId,
             title: "Remove \(names) from your SSH config",
-            explanation: "Deletes these Host entries from ~/.ssh/config, so `ssh \(removal.removed[0])` stops working. Your keys, known_hosts and the machines themselves are not touched. A backup is kept, and Settings can restore it.",
+            explanation: "Deletes these Host entries from ~/.ssh/config, so `ssh \(removal.removed[0])` stops working. Keys, known_hosts and the machines are not touched. A backup is kept. Restore it from Settings.",
             steps: [PlanStep(kind: .editFile, title: "Edit ~/.ssh/config", path: target.path, preview: removal.preview.joined(separator: "\n"))],
             warnings: warnings,
             requiresAdmin: false,
@@ -179,7 +179,7 @@ public final class Engine: @unchecked Sendable {
         let url = URL(fileURLWithPath: record.targetPath)
         let current = FileManager.default.contents(atPath: url.path).map(SafeFile.sha256)
         guard current == record.writtenSHA256, let backup = record.backupPath, let original = FileManager.default.contents(atPath: backup) else {
-            throw PQError.notApplicable("~/.ssh/config was edited after the hosts were removed, so PQ Guard didn't overwrite it. The backup is at \(record.backupPath ?? "?").")
+            throw PQError.notApplicable("~/.ssh/config changed after the hosts were removed. Quantum Guard didn't overwrite it. Backup: \(record.backupPath ?? "?").")
         }
         _ = try SafeFile.replace(url, with: original, expectedSHA256: current, backupDir: nil, backupLabel: "ssh-config")
         state.setRecord(nil, for: Self.hostRemovalId)

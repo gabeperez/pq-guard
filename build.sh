@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build "PQ Guard.app" (universal, signed) and the pqguard CLI.
+# Build "Quantum Guard.app" (universal, signed) and the qguard CLI.
 #
 #   ./build.sh                 build + sign into ~/Applications, link the CLI into ~/.local/bin
 #   ./build.sh /some/dir       build into a different destination
@@ -9,7 +9,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 DEST="${1:-$HOME/Applications}"
-APP="$DEST/PQ Guard.app"
+APP="$DEST/Quantum Guard.app"
 cd "$ROOT"
 
 echo "→ swift build (release, arm64 + x86_64)…"
@@ -28,8 +28,8 @@ fi
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Helpers" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 cp "$BIN_DIR/PQGuardApp" "$APP/Contents/MacOS/PQGuard"
-# Helpers/, not MacOS/: the volume is case-insensitive, so MacOS/pqguard would overwrite MacOS/PQGuard.
-cp "$BIN_DIR/pqguard" "$APP/Contents/Helpers/pqguard"
+# Helpers/, not MacOS/: the volume is case-insensitive, so MacOS/qguard would overwrite MacOS/PQGuard.
+cp "$BIN_DIR/qguard" "$APP/Contents/Helpers/qguard"
 cp Info.plist "$APP/Contents/Info.plist"
 cp AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
@@ -55,7 +55,7 @@ sign() { codesign --force --options runtime --timestamp --sign "$DEVID" "$@"; }
 sign "$SPARKLE/Versions/B/Autoupdate"
 sign "$SPARKLE/Versions/B/Updater.app"
 sign "$SPARKLE"
-sign "$APP/Contents/Helpers/pqguard"
+sign "$APP/Contents/Helpers/qguard"
 sign "$APP"
 codesign --verify --strict --deep "$APP"
 codesign -d -r- "$APP" 2>&1 | grep -q cdhash && { echo "✗ designated requirement is cdhash-based" >&2; exit 1; }
@@ -64,8 +64,8 @@ echo "✓ $APP"
 # Link the CLI only for a normal install, not when staging a release into another folder.
 if [ "$DEST" = "$HOME/Applications" ]; then
     mkdir -p "$HOME/.local/bin"
-    ln -sf "$APP/Contents/Helpers/pqguard" "$HOME/.local/bin/pqguard"
-    echo "✓ CLI: ~/.local/bin/pqguard"
+    ln -sf "$APP/Contents/Helpers/qguard" "$HOME/.local/bin/qguard"
+    echo "✓ CLI: ~/.local/bin/qguard"
 fi
 
 if [ "${NOTARIZE:-0}" = "1" ]; then

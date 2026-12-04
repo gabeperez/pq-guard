@@ -145,7 +145,7 @@ public final class GitHTTPSRule: PQRule, @unchecked Sendable {
         let routed = Set(hosts.filter { isRouted($0, git: git) })
         if systemCurl == false && routed.isEmpty {
             result.summary = "git's HTTPS transport doesn't use Apple's libcurl"
-            result.details = ["Not tested yet. PQ Guard only knows that Apple's libcurl is classical."]
+            result.details = ["Not tested. Quantum Guard only knows Apple's libcurl is classical."]
             return result
         }
 
@@ -165,7 +165,7 @@ public final class GitHTTPSRule: PQRule, @unchecked Sendable {
             else { line = sshPQ ? "your SSH key isn't added yet" : "HTTPS URLs use TLS" }
             result.details.append("\(host): \(line)")
         }
-        if systemCurl == true { result.details.append("git's HTTPS transport links Apple's /usr/lib/libcurl (LibreSSL 3.3.6), which is classical.") }
+        if systemCurl == true { result.details.append("git's HTTPS uses Apple's /usr/lib/libcurl (LibreSSL 3.3.6), which is classical.") }
 
         // Going over SSH only counts if SSH to that host is post-quantum.
         let classicalSSH = routed.filter { !sshKexIsPQ(ctx, host: $0) }
@@ -180,7 +180,7 @@ public final class GitHTTPSRule: PQRule, @unchecked Sendable {
             result.status = .notPQ
             result.summary = "\(names) clones go over SSH, but SSH isn't quantum-secure yet"
             if sshPQ {
-                result.fixNote = "~/.ssh/config sets its own classical KexAlgorithms for \(pending.joined(separator: ", ")). PQ Guard leaves that line alone."
+                result.fixNote = "~/.ssh/config sets its own classical KexAlgorithms for \(pending.joined(separator: ", ")). Quantum Guard leaves that line alone."
             } else {
                 result.fix = .needsPrerequisite
                 result.fixNote = "Fix SSH key exchange first."
@@ -191,7 +191,7 @@ public final class GitHTTPSRule: PQRule, @unchecked Sendable {
         guard sshPQ else {
             result.summary = "HTTPS clones use classical TLS"
             result.fix = .needsPrerequisite
-            result.fixNote = "Fix SSH key exchange first. Routing git through SSH only helps once SSH is quantum-secure."
+            result.fixNote = "Fix SSH key exchange first. Git over SSH only helps once SSH is quantum-secure."
             return result
         }
         let ready = pending.filter { access[$0] == .works && !classicalSSH.contains($0) }
@@ -203,7 +203,7 @@ public final class GitHTTPSRule: PQRule, @unchecked Sendable {
         if !classicalSSH.isEmpty {
             let names = classicalSSH.map { Self.keyPages[$0]?.0 ?? $0 }.joined(separator: ", ")
             result.summary = "\(names) clones go over SSH, but SSH isn't quantum-secure yet"
-            result.fixNote = "~/.ssh/config sets its own classical KexAlgorithms for \(classicalSSH.joined(separator: ", ")). PQ Guard leaves that line alone."
+            result.fixNote = "~/.ssh/config sets its own classical KexAlgorithms for \(classicalSSH.joined(separator: ", ")). Quantum Guard leaves that line alone."
             return result
         }
         guard let host = pending.first(where: { access[$0] == .keyNotAdded }) else {
@@ -219,10 +219,10 @@ public final class GitHTTPSRule: PQRule, @unchecked Sendable {
             label: "Add key to \(name)…",
             url: url,
             copyText: key?.text,
-            hint: key.map { "Copied \(($0.path as NSString).lastPathComponent) to the clipboard. Paste it on the \(name) page, save, then reopen this menu." }
+            hint: key.map { "Copied \(($0.path as NSString).lastPathComponent). Paste it on the \(name) page, save, then reopen this menu." }
                 ?? "No SSH public key found. Create one with ssh-keygen -t ed25519, then add it on \(name)."
         )
-        result.fixNote = "git's HTTPS uses Apple's classical TLS. Once \(name) accepts your SSH key, PQ Guard can send \(name) clones over post-quantum SSH instead."
+        result.fixNote = "git's HTTPS uses classical TLS. Once \(name) has your SSH key, Quantum Guard can send \(name) clones over post-quantum SSH."
         return result
     }
 
@@ -237,19 +237,19 @@ public final class GitHTTPSRule: PQRule, @unchecked Sendable {
             if access(host, ctx: fresh) == .works && sshKexIsPQ(ctx, host: host) { working.append(host) } else { skipped.append(host) }
         }
         guard !working.isEmpty else {
-            throw PQError.notApplicable("None of \(candidates.joined(separator: ", ")) accepted your SSH key, so git can't switch to SSH for them. Add your key to the host first.")
+            throw PQError.notApplicable("None of \(candidates.joined(separator: ", ")) accepted your SSH key. Add your key to the host first.")
         }
         let configURL = globalConfigURL(ctx)
         let preview = working.map { "$ git config --global --add url.\"git@\($0):\".insteadOf \"https://\($0)/\"" }.joined(separator: "\n")
         var warnings = [
-            "Every https:// URL for these hosts will use SSH, including clones made by Homebrew, package managers and editors.",
-            "PQ Guard checked that your SSH key works with: \(working.joined(separator: ", ")).",
+            "All https:// URLs for these hosts will use SSH, including clones by Homebrew, package managers and editors.",
+            "Quantum Guard checked that your SSH key works with: \(working.joined(separator: ", ")).",
         ]
         if !skipped.isEmpty { warnings.append("Skipped (your key wasn't accepted): \(skipped.joined(separator: ", ")).") }
         return FixPlan(
             ruleId: spec.id,
             title: "Send git HTTPS traffic over post-quantum SSH",
-            explanation: "git's HTTPS transport uses Apple's classical TLS. These settings make git rewrite https:// URLs for the hosts below to SSH, which now prefers post-quantum key exchange.",
+            explanation: "git's HTTPS uses classical TLS. These settings make git use SSH, which now prefers post-quantum key exchange, for the hosts below.",
             steps: [PlanStep(kind: .command, title: "Update your global git config (\(configURL.path))", path: configURL.path, preview: preview)],
             warnings: warnings,
             requiresAdmin: false,
@@ -320,7 +320,7 @@ public final class GitHTTPSRule: PQRule, @unchecked Sendable {
         let git = record.extra["git"] ?? gitPath()
         for host in (record.extra["hosts"] ?? "").split(separator: ",") { unset(String(host), git: git) }
         return UndoReport(ruleId: spec.id, mode: .removedBlock,
-                          message: "Your git config changed after the fix, so only PQ Guard's insteadOf settings were removed.",
+                          message: "Your git config changed after the fix. Only Quantum Guard's insteadOf settings were removed.",
                           byteIdentical: nil)
     }
 }

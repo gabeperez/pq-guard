@@ -74,26 +74,26 @@ enum BlockFile {
                 let identical = after == record.originalSHA256
                 let message = record.originalExisted
                     ? (identical ? "Restored the original file byte for byte." : "Restored the backup, but it doesn't match the recorded original.")
-                    : "Removed the file PQ Guard created."
+                    : "Removed the file Quantum Guard created."
                 return UndoReport(ruleId: record.ruleId, mode: .restoredBackup, message: message, byteIdentical: identical)
             }
         }
 
-        // Edited by hand since the fix: take out only PQ Guard's lines and keep everything else.
+        // Edited by hand since the fix: take out only Quantum Guard's lines and keep everything else.
         let currentText = try current.map { try SafeFile.editableText($0, name: url.path) }
         if let currentText, let stripped = SSHConfigText.removeBlock(from: currentText) {
             _ = try SafeFile.replace(url, with: Data(stripped.utf8), expectedSHA256: currentSHA,
                                      backupDir: ctx.env.backupDir, backupLabel: label, validate: validate)
             return UndoReport(ruleId: record.ruleId, mode: .removedBlock,
-                              message: "The file was edited after the fix, so only PQ Guard's lines were removed. Your other edits are kept.",
+                              message: "The file was edited after the fix. Only Quantum Guard's lines were removed. Your edits are kept.",
                               byteIdentical: nil)
         }
         if let currentText, SSHConfigText.containsBlock(currentText) {
             // One marker is left but not the other. Guessing could delete the user's own lines.
-            throw PQError.notApplicable("Only part of PQ Guard's block is left in \(url.path) (one of its marker lines was deleted). Remove the remaining PQ Guard lines by hand. Nothing was changed.")
+            throw PQError.notApplicable("A Quantum Guard marker line was deleted from \(url.path). Remove the remaining Quantum Guard lines by hand. Nothing was changed.")
         }
         return UndoReport(ruleId: record.ruleId, mode: .nothingToUndo,
-                          message: "PQ Guard's lines are no longer in the file, so there was nothing to undo.",
+                          message: "Quantum Guard's lines are already gone. Nothing to undo.",
                           byteIdentical: nil)
     }
 }

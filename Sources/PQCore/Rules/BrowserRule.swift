@@ -1,7 +1,7 @@
 import Foundation
 
 /// Report only: which installed browsers offer post-quantum key exchange, from their versions and
-/// the settings or policies that can turn it off. PQ Guard doesn't edit browser files.
+/// the settings or policies that can turn it off. Quantum Guard doesn't edit browser files.
 public final class BrowserRule: PQRule, @unchecked Sendable {
     public let spec: RuleSpec
     public init(spec: RuleSpec) { self.spec = spec }
@@ -14,11 +14,11 @@ public final class BrowserRule: PQRule, @unchecked Sendable {
     }
 
     public func plan(_ ctx: RuleContext) throws -> FixPlan {
-        throw PQError.notApplicable("PQ Guard only reports on browsers. Update the browser, or change the setting it names.")
+        throw PQError.notApplicable("Quantum Guard only reports on browsers. Update the browser or change the named setting.")
     }
 
     public func apply(_ plan: FixPlan, _ ctx: RuleContext) throws -> AppliedRecord {
-        throw PQError.notApplicable("PQ Guard only reports on browsers.")
+        throw PQError.notApplicable("Quantum Guard only reports on browsers.")
     }
 
     public func undo(_ ctx: RuleContext) throws -> UndoReport {
@@ -100,28 +100,28 @@ public enum BrowserChecks {
 
         guard let m = chromiumMajor else {
             return BrowserFinding(name: name, status: .unknown,
-                                  lines: ["\(label): Chromium version unknown, so PQ Guard can't tell whether it offers post-quantum TLS."],
+                                  lines: ["\(label): Chromium version unknown. Can't tell if it offers post-quantum TLS."],
                                   advice: nil)
         }
         if m >= 124 && m < pqMajor {
             return BrowserFinding(name: name, status: .warning,
-                                  lines: ["\(label): offers X25519Kyber768, the pre-standard post-quantum hybrid. Chromium \(pqMajor) and later use the standard X25519MLKEM768."],
+                                  lines: ["\(label): offers pre-standard X25519Kyber768. Chromium \(pqMajor)+ uses the standard X25519MLKEM768."],
                                   advice: "Update \(name).")
         }
         if m < pqMajor {
             return BrowserFinding(name: name, status: .notPQ,
-                                  lines: ["\(label): classical TLS. Post-quantum key exchange is on by default from Chromium \(pqMajor)."],
+                                  lines: ["\(label): classical TLS. Chromium \(pqMajor)+ has post-quantum key exchange on by default."],
                                   advice: "Update \(name).")
         }
         if let policy, !policy.enabled {
             if m >= policyRemoved {
                 return BrowserFinding(name: name, status: .pq,
-                                      lines: ["\(label): offers X25519MLKEM768. \(chromiumPolicyKey) is set to false, but version \(policyRemoved) and later ignore it."],
+                                      lines: ["\(label): offers X25519MLKEM768. \(chromiumPolicyKey) is false, but version \(policyRemoved)+ ignores it."],
                                       advice: nil)
             }
             let advice: String
             if policy.managed {
-                advice = "\(name): a configuration profile sets \(chromiumPolicyKey) to false. Your admin or IT department controls it."
+                advice = "\(name): a configuration profile sets \(chromiumPolicyKey) to false. Ask your admin or IT department."
             } else {
                 advice = "\(name): \(chromiumPolicyKey) is false in your preferences. Remove it with: defaults delete \(policyDomain ?? "<domain>") \(chromiumPolicyKey)"
             }
@@ -140,7 +140,7 @@ public enum BrowserChecks {
         }
         if m < pqMajor {
             return BrowserFinding(name: "Firefox", status: .notPQ,
-                                  lines: ["\(label): classical TLS. Post-quantum key exchange is on by default from Firefox \(pqMajor)."],
+                                  lines: ["\(label): classical TLS. Firefox \(pqMajor)+ has post-quantum key exchange on by default."],
                                   advice: "Update Firefox.")
         }
 
@@ -150,8 +150,8 @@ public enum BrowserChecks {
         for pref in firefoxPrefs {
             if policy[pref.key] == false {
                 status = max(status, pref.status)
-                lines.append("\(label): post-quantum \(pref.what) is off. The Firefox policies.json sets \(pref.key) to false.")
-                advice.append("Firefox: \(pref.key) is set by policies.json in the app bundle. Whoever installed it (your admin or IT department) controls it.")
+                lines.append("\(label): post-quantum \(pref.what) is off. policies.json sets \(pref.key) to false.")
+                advice.append("Firefox: \(pref.key) is set by policies.json in the app bundle. Ask your admin or IT department.")
                 continue
             }
             for profile in profiles {

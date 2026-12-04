@@ -48,7 +48,7 @@ public final class RemoteLoginRule: PQRule, @unchecked Sendable {
             result.status = .pq
             result.summary = "Accepts \(probe.kex ?? "post-quantum") when a client asks"
             result.details = [
-                "Apple's server config also prefers ecdh-sha2-nistp256, but in SSH the connecting client's order decides. Clients that prefer post-quantum key exchange get it, so no change is needed here.",
+                "Apple's config lists ecdh-sha2-nistp256 first, but the client's order decides. Clients that prefer post-quantum key exchange get it. No change needed.",
             ]
         } else if probe.error == "No shared post-quantum key exchange" {
             result.status = .notPQ
@@ -70,13 +70,13 @@ public final class RemoteLoginRule: PQRule, @unchecked Sendable {
         guard let line = SSHConfigText.directive(spec.directive ?? "", keepingOnly: supported(ctx.env)) else {
             throw PQError.notApplicable("This Mac's OpenSSH has no post-quantum key exchange yet. A macOS update adds it.")
         }
-        let content = ["# PQ Guard: post-quantum key exchange for Remote Login (added \(Dates.day())). Undo in PQ Guard.", line]
+        let content = ["# Quantum Guard: post-quantum key exchange for Remote Login (added \(Dates.day())). Undo in Quantum Guard.", line]
         return FixPlan(
             ruleId: spec.id,
             title: "Let this Mac's SSH server use post-quantum key exchange",
-            explanation: "Adds a drop-in file that sshd reads before Apple's 100-macos.conf. macOS asks for your admin password. sshd checks the config (sshd -t) and the file is removed again if the check fails.",
+            explanation: "Adds a drop-in file that sshd reads before Apple's 100-macos.conf. Needs your admin password. sshd -t checks the config, and the file is removed if the check fails.",
             steps: [PlanStep(kind: .adminCommand, title: "Create \(dropIn)", path: dropIn, preview: content.map { "+ " + $0 }.joined(separator: "\n"))],
-            warnings: ["New SSH connections to this Mac pick it up. Existing sessions are unaffected."],
+            warnings: ["Applies to new SSH connections to this Mac. Existing sessions are unaffected."],
             requiresAdmin: true,
             payload: ["content": content.joined(separator: "\n") + "\n"]
         )

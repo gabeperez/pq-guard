@@ -48,13 +48,19 @@ import Testing
     }
 
     @Test func crlfBlockIsFoundAndRemoved() {
-        let text = "# PQ Guard: x\r\nKexAlgorithms ^a\r\n# PQ Guard end\r\nHost h\r\n"
+        let text = "# Quantum Guard: x\r\nKexAlgorithms ^a\r\n# Quantum Guard end\r\nHost h\r\n"
         #expect(SSHConfigText.removeBlock(from: text) == "Host h\r\n")
     }
 
+    @Test func blocksWrittenBeforeTheRenameAreStillFound() {
+        let old = "# PQ Guard: prefer post-quantum key exchange\nKexAlgorithms ^a\n# PQ Guard end\nHost h\n"
+        #expect(SSHConfigText.containsBlock(old))
+        #expect(SSHConfigText.removeBlock(from: old) == "Host h\n")
+    }
+
     @Test func aLoneEndMarkerStillCountsAsPresent() {
-        #expect(SSHConfigText.containsBlock("KexAlgorithms ^a\n# PQ Guard end\n"))
-        #expect(SSHConfigText.removeBlock(from: "KexAlgorithms ^a\n# PQ Guard end\n") == nil)
+        #expect(SSHConfigText.containsBlock("KexAlgorithms ^a\n# Quantum Guard end\n"))
+        #expect(SSHConfigText.removeBlock(from: "KexAlgorithms ^a\n# Quantum Guard end\n") == nil)
     }
 
     @Test func nonUTF8FilesAreRefused() {

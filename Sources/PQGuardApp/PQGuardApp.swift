@@ -15,7 +15,7 @@ struct PQGuardApp: App {
         }
         .menuBarExtraStyle(.window)
 
-        Window("Welcome to PQ Guard", id: "onboarding") {
+        Window("Welcome to Quantum Guard", id: "onboarding") {
             OnboardingView(flow: Onboarding(app: AppModel.shared)).environmentObject(model)
         }
         .windowResizability(.contentSize)
@@ -29,13 +29,13 @@ struct PQGuardApp: App {
         .defaultLaunchBehavior(.suppressed)
 
         // The dropdown's content in a normal window (`--dashboard`), for screenshots and testing.
-        Window("PQ Guard", id: "dashboard") {
+        Window("Quantum Guard", id: "dashboard") {
             MenuContent().environmentObject(model)
         }
         .windowResizability(.contentSize)
         .defaultLaunchBehavior(.suppressed)
 
-        Window("PQ Guard Settings", id: "settings") {
+        Window("Quantum Guard Settings", id: "settings") {
             SettingsView().environmentObject(model)
         }
         .windowResizability(.contentSize)

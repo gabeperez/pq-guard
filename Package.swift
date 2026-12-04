@@ -5,7 +5,7 @@ let package = Package(
     name: "PQGuard",
     platforms: [.macOS(.v15)],
     products: [
-        .executable(name: "pqguard", targets: ["pqguard"]),
+        .executable(name: "qguard", targets: ["qguard"]),
         .executable(name: "PQGuardApp", targets: ["PQGuardApp"]),
     ],
     dependencies: [
@@ -13,7 +13,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "PQCore"),
-        .executableTarget(name: "pqguard", dependencies: ["PQCore"]),
+        .executableTarget(name: "qguard", dependencies: ["PQCore"]),
         .executableTarget(
             name: "PQGuardApp",
             dependencies: ["PQCore", .product(name: "Sparkle", package: "Sparkle")],

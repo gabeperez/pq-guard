@@ -60,11 +60,11 @@ public enum FixState: String, Codable, Sendable {
     case needsPrerequisite
     /// A fix exists and asks for the admin password.
     case adminRequired
-    /// Blocked on something only the user can do outside PQ Guard (see `setup`).
+    /// Blocked on something only the user can do outside Quantum Guard (see `setup`).
     case needsSetup
 }
 
-/// A step the user takes outside PQ Guard, made as short as possible.
+/// A step the user takes outside Quantum Guard, made as short as possible.
 public struct SetupAction: Codable, Sendable {
     public var label: String
     public var url: String
@@ -90,7 +90,7 @@ public struct CheckResult: Codable, Sendable, Identifiable {
     public var hosts: [HostKex] = []
     public var fix: FixState = .none
     public var fixNote: String?
-    /// PQ Guard has a recorded change for this rule that can be undone.
+    /// Quantum Guard has a recorded change for this rule that can be undone.
     public var canUndo: Bool = false
     public var setup: SetupAction?
 }
@@ -172,7 +172,7 @@ public enum PQError: LocalizedError, Sendable {
         case .fileChanged(let s): return "\(s) changed since it was reviewed. Review the fix again."
         case .notApplicable(let s): return s
         case .commandFailed(let s): return s
-        case .notApplied(let s): return "PQ Guard has no recorded change for \(s)."
+        case .notApplied(let s): return "Quantum Guard has no recorded change for \(s)."
         case .unknownRule(let s): return "Unknown rule: \(s)"
         case .io(let s): return s
         }
