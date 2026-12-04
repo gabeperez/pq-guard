@@ -107,7 +107,7 @@ final class Onboarding: ObservableObject {
     func applySelected() {
         step = .apply
         applying = true
-        let order = ruleOrder.filter { selected.contains($0) && plans[$0] != nil }
+        let order = ruleOrder.filter { selected.contains($0) && self.plans[$0] != nil }
         for id in order { progress[id] = .waiting }
         let engine = engine
         let plans = plans
