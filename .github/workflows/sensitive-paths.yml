@@ -1,0 +1,34 @@
+name: Sensitive files
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  flag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: List changed files that need a close read
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # These can change what runs in CI, how releases are signed and published,
+          # what the app writes to users' config files, or where the site's download links point.
+          patterns='^\.github/|^release\.sh$|^build\.sh$|^scripts/|^Info\.plist$|\.entitlements$|^Package\.(swift|resolved)$|^Sources/PQCore/|^docs/index\.html$'
+          hits=$(git diff --name-only "$BASE" HEAD | grep -E "$patterns" || true)
+          if [ -z "$hits" ]; then
+            echo "No sensitive files changed." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          {
+            echo "### Read these closely before merging"
+            echo
+            echo "$hits" | sed 's/^/- `/; s/$/`/'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "$hits" | while IFS= read -r f; do echo "::warning file=$f::Sensitive file changed"; done
+          exit 1
