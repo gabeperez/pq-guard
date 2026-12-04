@@ -79,4 +79,8 @@ Keys are sorted alphabetically in the real output. Optional keys (`fixNote`, `se
 
 Within schema version 1, fields and values are only ever added, never renamed or removed. Anything breaking bumps `schemaVersion`.
 
+Check results can still change when a check gets more accurate. In 0.3.1, `apple-tls` reports `partial` (was `not_pq`)
+when `AllowPQTLSFallback` is on, because that setting allows a fallback rather than turning post-quantum TLS off. Scripts
+that should flag it can test `worst` for `partial`.
+
 "Post-quantum" here means hybrid key exchange such as ML-KEM-768 with X25519, which follows NIST guidance. It does not mean CNSA 2.0 compliance, which requires ML-KEM-1024.

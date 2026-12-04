@@ -91,7 +91,7 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
             _ = try pinnedHosts(ctx, text: text)
             return nil
         } catch {
-            return error.localizedDescription
+            return error.localizedDescription.replacingOccurrences(of: " Nothing was changed.", with: "")
         }
     }
 

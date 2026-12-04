@@ -241,7 +241,7 @@ final class AppModel: ObservableObject {
                 if check.status > .info { expectedDrops.remove(check.id) }
                 continue
             }
-            if reason != "undo", let old = previous[check.id].flatMap(CheckStatus.init(rawValue:)), old <= .info, check.status == .notPQ {
+            if let old = previous[check.id].flatMap(CheckStatus.init(rawValue:)), old <= .info, check.status == .notPQ {
                 let why = reason == "macOS update" ? " after a macOS update" : ""
                 notify("\(check.title) is no longer quantum-secure\(why)", "Open Quantum Guard for details.")
             }
@@ -339,6 +339,8 @@ final class AppModel: ObservableObject {
                 await MainActor.run {
                     self.changing = false
                     self.expectedDrops.insert(ruleId)
+                    // git over SSH depends on the SSH fix, so undoing that drops git too.
+                    if ruleId == "ssh-kex" { self.expectedDrops.insert("git-https") }
                     // An undone fix is never re-applied automatically.
                     self.setAutoApplySuppressed(ruleId, true)
                     self.message = report.message
@@ -364,6 +366,7 @@ final class AppModel: ObservableObject {
     // MARK: Auto-apply
 
     private var autoApplyRetried = false
+    private var autoApplyPausedThisSession = false
 
     private func isAutoApplySuppressed(_ id: String) -> Bool {
         (defaults.stringArray(forKey: "autoApplySuppressed") ?? []).contains(id)
@@ -378,7 +381,7 @@ final class AppModel: ObservableObject {
     /// Only the verified, user-level SSH rule; never when the user undid it or removed the line by hand.
     private func autoApplyIfEnabled() {
         // Never before onboarding is finished: the user hasn't seen or approved anything yet.
-        guard autoApply, !applying, !changing, defaults.bool(forKey: "didOnboard"), !sandboxed,
+        guard autoApply, !autoApplyPausedThisSession, !applying, !changing, defaults.bool(forKey: "didOnboard"), !sandboxed,
               let ssh = checks.first(where: { $0.id == "ssh-kex" }),
               ssh.fix == .available, !ssh.canUndo, !isAutoApplySuppressed("ssh-kex"),
               !engine.wasEverApplied("ssh-kex")  // covers an undo done with the CLI
@@ -394,6 +397,7 @@ final class AppModel: ObservableObject {
             }
             await MainActor.run {
                 self.changing = false
+                if case .success = result { self.autoApplyRetried = false }
                 switch result {
                 case .success(let report) where !report.regressions.isEmpty && !report.rolledBack:
                     self.setAutoApplySuppressed("ssh-kex", true)
@@ -405,7 +409,8 @@ final class AppModel: ObservableObject {
                 case .failure(PQError.fileChanged(_)) where !self.autoApplyRetried:
                     self.autoApplyRetried = true  // the file changed after the scan; one re-check
                 case .failure(PQError.notApplicable(_)), .failure(PQError.fileChanged(_)):
-                    self.setAutoApplySuppressed("ssh-kex", true)  // can't be made; don't keep retrying
+                    // Usually temporary (the CLI raced us, a file is locked): stop for this session only.
+                    self.autoApplyPausedThisSession = true
                 case .failure:
                     self.setAutoApplySuppressed("ssh-kex", true)
                     self.notify("Quantum Guard couldn't apply the SSH fix", "Open Quantum Guard for details.")

@@ -26,4 +26,4 @@ icon_size = 112
 text_size = 13
 label_pos = "bottom"
 icon_locations = {app_name: (170, 200), "Applications": (470, 200)}
-hide_extensions = [app_name]
+# No hide_extensions: it sets a Finder xattr on the app, which fails strict code-signature checks.

@@ -241,7 +241,7 @@ final class Onboarding: ObservableObject {
         case .welcome: startScan()
         case .scan: step = .fixes
         case .fixes:
-            for id in plans.keys where !selected.contains(id) { app.setAutoApplySuppressed(id, true) }
+            for id in plans.keys { app.setAutoApplySuppressed(id, !selected.contains(id)) }
             selected.isEmpty ? goToYourSteps() : applySelected()
         case .apply: goToYourSteps()
         case .yourSteps: step = .protect; refreshNotificationStatus()
@@ -423,13 +423,13 @@ struct WelcomeStep: View {
             )
             VStack(alignment: .leading, spacing: 16) {
                 Promise(icon: "magnifyingglass", title: "Find the gaps",
-                        text: "Asks SSH, curl, git, this Mac's SSH server, Apple TLS and your browsers what they would negotiate.")
+                        text: "Checks SSH, curl, git, this Mac's SSH server, Apple TLS and your browsers.")
                 Promise(icon: "doc.text.magnifyingglass", title: "Show every change first",
                         text: "See the exact lines first. Nothing changes without your OK.")
                 Promise(icon: "arrow.uturn.backward", title: "Keep it reversible",
-                        text: "Every change is backed up and checked before saving. Undo restores the original exactly.")
+                        text: "Every change can be undone. Edited files are backed up first.")
                 Promise(icon: "key.slash", title: "Never send your secrets",
-                        text: "Connection tests disable all login methods. No key or password leaves this Mac.")
+                        text: "Connection tests send no key or password. The git check signs in like git clone.")
             }
             Text("On Dec 2, 2026, the NSA, CISA and the White House cyber office urged a faster move to post-quantum cryptography. Major tech companies backed it.")
                 .font(.caption).foregroundStyle(.secondary).padding(.top, 26)

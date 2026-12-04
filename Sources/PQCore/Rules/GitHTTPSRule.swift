@@ -165,7 +165,7 @@ public final class GitHTTPSRule: PQRule, @unchecked Sendable {
             else { line = sshPQ ? "your SSH key isn't added yet" : "HTTPS URLs use TLS" }
             result.details.append("\(host): \(line)")
         }
-        if systemCurl == true { result.details.append("git's HTTPS uses Apple's /usr/lib/libcurl (LibreSSL 3.3.6), which is classical.") }
+        if systemCurl == true { result.details.append("git's HTTPS uses Apple's /usr/lib/libcurl, which is classical.") }
 
         // Going over SSH only counts if SSH to that host is post-quantum.
         let classicalSSH = routed.filter { !sshKexIsPQ(ctx, host: $0) }
@@ -326,7 +326,8 @@ public final class GitHTTPSRule: PQRule, @unchecked Sendable {
         for host in hosts { unset(host, git: git) }
         // Confirm, so a failed `git config` (e.g. a lock file) never reports success and drops the record.
         let left = hosts.filter {
-            self.git(git, ["config", "--global", "--fixed-value", "--get-all", "url.git@\($0):.insteadOf", "https://\($0)/"]).ok
+            // Exit 1 means not found. Anything else (unreadable config, timeout) can't confirm removal.
+            self.git(git, ["config", "--global", "--fixed-value", "--get-all", "url.git@\($0):.insteadOf", "https://\($0)/"]).status != 1
         }
         guard left.isEmpty else {
             throw PQError.commandFailed("Couldn't remove the setting for \(left.joined(separator: ", ")). Nothing else was changed; try again.")

@@ -40,7 +40,7 @@ KexAlgorithms ^mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha5
 
 ```sh
 ./build.sh              # universal build, Developer ID signed, into ~/Applications/Quantum Guard.app
-open ~/Applications/PQ\ Guard.app
+open ~/Applications/Quantum\ Guard.app
 swift test              # calls the real /usr/bin/ssh; offline except one localhost test
 ```
 
@@ -80,7 +80,7 @@ drawn by `packaging/make_dmg_background.swift`.
 | `ssh-kex` | `ssh -G` for `*` and every Host alias (including Included files). Fix: the line above, at the very top of `~/.ssh/config`, above every Host, Match and Include line. |
 | `curl-path` | Asks your login shell which `curl` a new Terminal uses, then reads `kex=` from `https://pq.cloudflareresearch.com/cdn-cgi/trace`. Fix: `brew install curl` if needed, plus a marked PATH line at the end of `~/.zshrc` (or `~/.bash_profile`). |
 | `git-https` | `git-remote-https` links Apple's `/usr/lib/libcurl`. Fix (only after `ssh-kex`, and only for hosts where your SSH key works): `url."git@host:".insteadOf "https://host/"`. |
-| `apple-tls` | Reads `AllowPQTLSFallback` in `com.apple.network.tls` (your settings, the Mac-wide plist and managed profiles). Apple's TLS stack offers X25519MLKEM768 by default since macOS 26; this switch turns that off. Fix: delete the key at user level. If a profile or the Mac-wide file sets it, Quantum Guard says who controls it instead. |
+| `apple-tls` | Reads `AllowPQTLSFallback` in `com.apple.network.tls` (your settings, the Mac-wide plist and managed profiles). Apple's TLS stack offers X25519MLKEM768 by default since macOS 26; this switch lets connections fall back to classical TLS. Fix: delete the key at user level. If a profile or the Mac-wide file sets it, Quantum Guard says who controls it instead. |
 | `browsers` | Report only. Chrome, Edge and Brave below Chromium 131 are classical, as is the `PostQuantumKeyAgreementEnabled` policy set to false before 147. Firefox below 132, or with `security.tls.enable_kyber` off in `user.js`/`prefs.js`/`policies.json`. Arc shows as unknown because its version isn't the Chromium version. |
 | `remote-login` | If Remote Login is on, offers *only* PQ algorithms to localhost. Stock macOS sshd accepts them, so usually no change is needed. The admin-password fix (a drop-in in `/etc/ssh/sshd_config.d/`) is offered only if the server refuses PQ, such as under the FIPS profile. |
 
@@ -90,7 +90,7 @@ live in the catalog, and the engine implements one behavior per `kind`.
 ## Safety
 
 - Nothing is written without consent. The review window shows the exact diff first. Auto-apply is off by default; when on, it covers only `ssh-kex`, and never re-applies a fix you undid, removed by hand, or that rolled back.
-- Every write: timestamped backup in `~/Library/Application Support/Quantum Guard/Backups` (mode 600), temp file in the same folder, validation, then `rename(2)`. The original mode and owner are kept. Symlinked configs are written through, not replaced.
+- Every write: timestamped backup in `~/Library/Application Support/PQ Guard/Backups` (mode 600), temp file in the same folder, validation, then `rename(2)`. The original mode and owner are kept. Symlinked configs are written through, not replaced.
 - Validation: the candidate file is checked by `ssh -G` through a wrapper (`Include candidate` + `Include /etc/ssh/ssh_config`). The wrapper is needed because `ssh -F` alone skips the system config. If ssh rejects it, or PQ still isn't first, nothing is written.
 - The file is re-hashed right before the swap. If it changed after you reviewed it, the fix is refused.
 - Hosts with their own `KexAlgorithms` line are exempted with `Match originalhost *,!host` … `Match all`, never downgraded globally.
@@ -116,11 +116,15 @@ from Settings while the file is unchanged. Removing one name of a multi-name Hos
 
 Re-checks at launch/login, after a macOS build change (`kern.osversion`), on wake, every 6 hours,
 and on FSEvents in `~/.ssh` and `/etc/ssh` (which covers `crypto.conf` and `ssh_config.d/`). It notifies you
-when a check stops being quantum-secure.
+when a check turns classical.
 
 ## CLI
 
-The app bundles `qguard` (linked to `~/.local/bin/qguard` by `build.sh`):
+The app bundles `qguard`. To use it from Terminal:
+
+```sh
+ln -s "/Applications/Quantum Guard.app/Contents/Helpers/qguard" ~/.local/bin/qguard
+```
 
 ```sh
 qguard audit                      # exit 2 if anything is not quantum-secure
@@ -141,11 +145,14 @@ No telemetry, accounts or analytics. Quantum Guard only connects to:
 - `github.com`, `gitlab.com`, `bitbucket.org` (and your own hosts, if you choose) to test SSH key exchange.
   The test stops before login: no key, password or user name is sent, and `known_hosts` isn't touched.
 - Git hosts already in your `known_hosts`, with `ssh -T` (the same sign-in `git clone` does, so the host sees
-  the keys your agent offers), to see if your key is added. Only after SSH is quantum-secure; repeated at most
-  once a day in the background.
+  the keys your agent offers), to see if your key is added. Only after SSH is quantum-secure; repeated every few
+  hours at most, and when you refresh.
 - `pq.cloudflareresearch.com`, about every 6 hours, to see which TLS group curl negotiates. Your `~/.curlrc` isn't used.
 - Homebrew, only if you approve the curl fix (with Homebrew analytics and auto-update off).
 - GitHub Releases, once a day, for updates. You can turn this off in Settings.
+
+Scans you start also run your login shell once to find which curl and git you use, which loads your shell
+startup files.
 
 ## Not built yet
 

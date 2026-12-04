@@ -530,9 +530,9 @@ struct PlanView: View {
             }
 
             HStack {
-                Text(plan.ruleId == Engine.hostRemovalId
-                     ? "A backup is kept. Restore it from Settings."
-                     : "A backup is kept. Undo is in the menu.").font(.caption).foregroundStyle(.secondary)
+                Text(plan.ruleId == Engine.hostRemovalId ? "A backup is kept. Restore it from Settings."
+                     : plan.steps.contains { $0.kind == .editFile } ? "A backup is kept. Undo is in the menu."
+                     : "Undo is in the menu.").font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 if model.applying || model.changing { ProgressView().controlSize(.small) }
                 Button("Cancel", action: close).keyboardShortcut(.cancelAction)

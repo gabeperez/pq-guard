@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Quantum Guard: check this Mac for post-quantum gaps</title>
   <meta name="description" content="A free menu bar app that finds where your Mac isn't quantum-secure and fixes it, with a preview, a backup and undo.">
@@ -71,7 +72,7 @@
     <section id="checks" class="band" aria-labelledby="checks-title">
       <div class="wrap">
         <h2 id="checks-title">What it checks</h2>
-        <p class="section-lede">Each check asks the tool itself what it would negotiate.</p>
+        <p class="section-lede">Most checks ask the tool itself what it would negotiate.</p>
         <ul class="cards">
           <li class="card">
             <h3>SSH key exchange</h3>
@@ -95,7 +96,7 @@
           </li>
           <li class="card">
             <h3>Web browsers</h3>
-            <p>Checks that Chrome, Edge, Brave and Firefox offer post-quantum TLS and that nothing has turned it off.</p>
+            <p>Checks that Chrome, Edge, Brave and Firefox are new enough for post-quantum TLS and that no setting turns it off.</p>
           </li>
         </ul>
         <figure class="shot shot-wide">
@@ -122,7 +123,7 @@
         </li>
         <li>
           <h3>Undo</h3>
-          <p>One click restores the original byte for byte. If a tested host stops connecting, Quantum Guard rolls back on its own.</p>
+          <p>One click restores the original, byte for byte if you haven't edited the file since. If a tested host stops connecting, Quantum Guard rolls back on its own.</p>
         </li>
       </ol>
 
@@ -131,7 +132,7 @@
         <p>Everything runs on your Mac. It only connects to:</p>
         <ul>
           <li><code>github.com</code>, <code>gitlab.com</code> and <code>bitbucket.org</code> (and your own hosts, if you choose) to test SSH. No key or password is sent.</li>
-          <li>Git hosts you already use over SSH, signing in as <code>git clone</code> would (at most daily), to see if git can switch to SSH.</li>
+          <li>Git hosts you already use over SSH, signing in as <code>git clone</code> would (every few hours at most), to see if git can switch to SSH.</li>
           <li><code>pq.cloudflareresearch.com</code>, every few hours, to test curl.</li>
           <li><code>brew install curl</code>, only if you approve the curl fix.</li>
           <li>GitHub Releases, once a day, for updates. You can turn this off.</li>
