@@ -16,6 +16,19 @@ STAGE="$(mktemp -d)"
 DMG="dist/PQ-Guard-$VERSION.dmg"
 trap 'rm -rf "$STAGE"' EXIT
 
+# Installed copies only update to a higher CFBundleVersion, so catch a forgotten bump up front.
+BUILD="$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' Info.plist)"
+if [ "${SKIP_NOTARIZE:-0}" != "1" ] && command -v gh >/dev/null; then
+    if gh release view "v$VERSION" -R gabeperez/pq-guard >/dev/null 2>&1; then
+        echo "✗ v$VERSION is already released. Bump CFBundleShortVersionString and CFBundleVersion in Info.plist." >&2; exit 1
+    fi
+    LAST_BUILD="$(curl -fsSL https://github.com/gabeperez/pq-guard/releases/latest/download/appcast.xml 2>/dev/null \
+        | sed -n 's/.*<sparkle:version>\([0-9]*\)<.*/\1/p' | head -1)"
+    if [ -n "$LAST_BUILD" ] && [ "$BUILD" -le "$LAST_BUILD" ]; then
+        echo "✗ CFBundleVersion $BUILD must be higher than the released build $LAST_BUILD." >&2; exit 1
+    fi
+fi
+
 notarize() {
     [ "${SKIP_NOTARIZE:-0}" = "1" ] && { echo "→ skipping notarization ($1)"; return; }
     : "${NOTARY_PROFILE:?set NOTARY_PROFILE (see the top of this script)}"
@@ -49,11 +62,15 @@ notarize "$DMG" "$DMG"
 codesign --verify --strict "$DMG"
 [ "${SKIP_NOTARIZE:-0}" = "1" ] || spctl -a -t open --context context:primary-signature -v "$DMG"
 
+# A feed pointing at an un-notarized DMG must never be produced, even by accident.
+if [ "${SKIP_NOTARIZE:-0}" = "1" ]; then
+    shasum -a 256 "$DMG"; echo "✓ $DMG (not notarized, no appcast written)"; exit 0
+fi
+
 # Sparkle appcast. generate_appcast reads the version and LSMinimumSystemVersion from the app inside
 # the DMG and signs the DMG with the EdDSA private key in the login keychain (never exported).
 echo "→ appcast…"
 SPARKLE_BIN="$ROOT/.build/artifacts/sparkle/Sparkle/bin"
-BUILD="$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' Info.plist)"
 mkdir -p "$STAGE/appcast"
 rm -f dist/appcast.xml   # the feed only needs the latest release; start fresh so stale test runs don't linger
 cp "$DMG" "$STAGE/appcast/"

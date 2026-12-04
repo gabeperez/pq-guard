@@ -33,15 +33,27 @@ public struct PQEnvironment: Sendable {
         self.stateDir = stateDir
     }
 
+    /// Rules that may change files in this environment. Nil means all. Test runs with a copied SSH
+    /// config still see the real home folder, so they may only edit that copy.
+    public var editableRules: Set<String>?
+
     public static func current(sshConfig: URL? = nil, stateDir: URL? = nil) -> PQEnvironment {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? home.appendingPathComponent("Library/Application Support")
-        return PQEnvironment(
+        var env = PQEnvironment(
             home: home,
             sshConfig: sshConfig ?? home.appendingPathComponent(".ssh/config"),
             stateDir: stateDir ?? support.appendingPathComponent("PQ Guard", isDirectory: true)
         )
+        if sshConfig != nil {
+            env.editableRules = ["ssh-kex", "ssh-host-removal"]
+            // Never share the real Undo records with a test run.
+            if stateDir == nil {
+                env.stateDir = FileManager.default.temporaryDirectory.appendingPathComponent("pqguard-test-\(getpid())", isDirectory: true)
+            }
+        }
+        return env
     }
 
     public func ensureDirectories() throws {

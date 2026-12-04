@@ -38,6 +38,8 @@ final class Onboarding: ObservableObject {
     @Published var applying = false
     @Published var checkingAgain: Set<String> = []
     @Published var notificationsAllowed: Bool?
+    /// Fixes applied one by one on "Your steps"; they stay listed so their result is visible.
+    @Published var appliedOnYourSteps: Set<String> = []
 
     let app: AppModel
     var engine: Engine { app.engine }
@@ -99,7 +101,9 @@ final class Onboarding: ObservableObject {
                 self.plans.merge(madePlans) { $1 }
                 self.planErrors.merge(planFailures) { $1 }
                 // Safe, user-level fixes start selected; anything that needs the admin password doesn't.
-                for (id, plan) in madePlans where !plan.requiresAdmin { self.selected.insert(id) }
+                for (id, plan) in madePlans where !plan.requiresAdmin && self.engine.env.editableRules?.contains(id) != false {
+                    self.selected.insert(id)
+                }
                 self.preparing = false
             }
         }
@@ -108,8 +112,10 @@ final class Onboarding: ObservableObject {
     // MARK: Apply
 
     func applySelected() {
+        guard !app.changing else { return }
         step = .apply
         applying = true
+        app.changing = true
         let order = ruleOrder.filter { selected.contains($0) && self.plans[$0] != nil }
         for id in order { progress[id] = .waiting }
         let engine = engine
@@ -124,15 +130,18 @@ final class Onboarding: ObservableObject {
                     let hosts = id == "ssh-kex" && live ? engine.liveHosts(includeMine: false).filter { !hidden.contains($0) } : []
                     let report = try engine.apply(plans[id]!, liveHosts: hosts)
                     outcome = report.rolledBack ? .rolledBack(report.message) : .done(report.message)
+                    if report.rolledBack { await MainActor.run { self.app.setAutoApplySuppressed(id, true) } }
                 } catch {
                     outcome = .failed(error.localizedDescription)
                 }
                 await MainActor.run { self.progress[id] = outcome }
             }
+            let started = Date()
             let after = engine.audit(fresh: true)
             await MainActor.run {
-                self.app.setChecks(after)
+                self.app.setChecks(after, startedAt: started)
                 self.applying = false
+                self.app.changing = false
                 // Anything that became possible because of an earlier fix gets planned for "Your steps".
                 self.preparePlans()
             }
@@ -143,8 +152,14 @@ final class Onboarding: ObservableObject {
 
     /// Steps left for the user: setup actions, plus fixes that became ready after applying.
     var userSteps: [CheckResult] {
-        // A fix that can't be planned already shows its reason on the Fixes step and in the menu.
-        current.filter { $0.fix == .needsSetup || ($0.fix == .available && progress[$0.id] == nil && planErrors[$0.id] == nil) }
+        // Fixes that were offered on the Fixes step (applied, unchecked or skipped) aren't offered
+        // again here; only ones that became possible afterwards. A fix that can't be planned
+        // already shows its reason on the Fixes step and in the menu.
+        let offeredBefore = Set(before.filter { $0.fix == .available || $0.fix == .adminRequired }.map(\.id))
+        return current.filter {
+            appliedOnYourSteps.contains($0.id) || $0.fix == .needsSetup
+                || ($0.fix == .available && !offeredBefore.contains($0.id) && planErrors[$0.id] == nil)
+        }
     }
 
     func checkAgain(_ id: String) {
@@ -162,21 +177,30 @@ final class Onboarding: ObservableObject {
     }
 
     func applyOne(_ id: String) {
-        guard let plan = plans[id] else { return }
+        guard let plan = plans[id], !app.changing else { return }
+        appliedOnYourSteps.insert(id)
         progress[id] = .running
+        app.changing = true
         let engine = engine
+        let live = app.liveTestOnFix
+        let hidden = Set(app.hiddenHosts)
         Task.detached {
             let outcome: Progress
             do {
-                let report = try engine.apply(plan)
-                outcome = .done(report.message)
+                // Same before/after test and rollback as the bulk apply.
+                let hosts = id == "ssh-kex" && live ? engine.liveHosts(includeMine: false).filter { !hidden.contains($0) } : []
+                let report = try engine.apply(plan, liveHosts: hosts)
+                outcome = report.rolledBack ? .rolledBack(report.message) : .done(report.message)
+                if report.rolledBack { await MainActor.run { self.app.setAutoApplySuppressed(id, true) } }
             } catch {
                 outcome = .failed(error.localizedDescription)
             }
+            let started = Date()
             let after = engine.audit(fresh: true)
             await MainActor.run {
                 self.progress[id] = outcome
-                self.app.setChecks(after)
+                self.app.setChecks(after, startedAt: started)
+                self.app.changing = false
             }
         }
     }
@@ -184,13 +208,20 @@ final class Onboarding: ObservableObject {
     // MARK: Stay protected
 
     func refreshNotificationStatus() {
+        guard app.canNotify else { return }
         UNUserNotificationCenter.current().getNotificationSettings { settings in
-            let allowed = settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional
+            // nil = never asked, so the row offers "Allow" instead of sending people to System Settings.
+            let allowed: Bool? = switch settings.authorizationStatus {
+            case .notDetermined: nil
+            case .authorized, .provisional, .ephemeral: true
+            default: false
+            }
             Task { @MainActor in self.notificationsAllowed = allowed }
         }
     }
 
     func requestNotifications() {
+        guard app.canNotify else { return }
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
             Task { @MainActor in self.notificationsAllowed = granted }
         }
@@ -217,6 +248,13 @@ final class Onboarding: ObservableObject {
 
     private func goToYourSteps() {
         if userSteps.isEmpty { step = .protect; refreshNotificationStatus() } else { step = .yourSteps }
+    }
+
+    var applyHeader: String {
+        let outcomes = progress.values
+        let ok = outcomes.filter { if case .done = $0 { return true }; return false }.count
+        if ok == 0 { return "No fixes were applied" }
+        return ok == outcomes.count ? "Fixes applied" : "Some fixes were applied"
     }
 
     var beforeProtected: Int { before.filter { $0.status <= .info }.count }
@@ -247,6 +285,8 @@ struct OnboardingView: View {
         .frame(width: 780, height: 600)
         .tint(.green)
         .task { await autoAdvanceForTesting() }
+        // Closing the window with the red button counts like "Finish later" once the user has started.
+        .onDisappear { if flow.step != .welcome { app.finishOnboarding() } }
     }
 
     /// Test-only (sandboxed runs): `--onboarding-advance N` presses the primary button N times,
@@ -549,7 +589,7 @@ struct ApplyStep: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             StepHeader(
-                title: flow.applying ? "Applying…" : "Fixes applied",
+                title: flow.applying ? "Applying…" : flow.applyHeader,
                 subtitle: flow.applying
                     ? "Each change is backed up, checked, then saved. SSH is tested against github.com, gitlab.com and bitbucket.org before and after."
                     : "Here's what changed. Every item can be undone from the menu."
@@ -731,7 +771,7 @@ struct ProtectStep: View {
                 }
                 Divider()
                 SettingRow(title: "Re-apply the SSH fix automatically",
-                           detail: "If a macOS update or another tool removes it. Never re-applies something you undid yourself.") {
+                           detail: "Applies it on its own if it's ever needed and PQ Guard hasn't applied it before. Never re-applies something you undid or removed.") {
                     Toggle("", isOn: $app.autoApply).toggleStyle(.switch).labelsHidden()
                 }
             }

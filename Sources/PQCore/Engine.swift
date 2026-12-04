@@ -67,7 +67,14 @@ public final class Engine: @unchecked Sendable {
 
     /// Applies a reviewed plan. For the SSH rule with live hosts: probe before, write, probe after,
     /// and restore the backup if any host that connected before no longer does.
+    func checkEditable(_ id: String) throws {
+        if let allowed = env.editableRules, !allowed.contains(id) {
+            throw PQError.notApplicable("Test mode only edits the copied SSH config, so this fix isn't applied here.")
+        }
+    }
+
     public func apply(_ plan: FixPlan, liveHosts: [String] = []) throws -> ApplyReport {
+        try checkEditable(plan.ruleId)
         if plan.ruleId == Self.hostRemovalId { return try applyHostRemoval(plan) }
         let rule = try rule(plan.ruleId)
         let isSSH = rule is SSHKexRule
@@ -101,6 +108,7 @@ public final class Engine: @unchecked Sendable {
     }
 
     public func undo(_ id: String) throws -> UndoReport {
+        try checkEditable(id)
         let rule = try rule(id)
         let report = try rule.undo(context())
         state.setRecord(nil, for: id)

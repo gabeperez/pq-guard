@@ -35,9 +35,10 @@ jobs:
           mkdir -p /tmp/pq && printf 'KexAlgorithms curve25519-sha256\n\nHost example\n    HostName 192.0.2.10\n' > /tmp/pq/config
           .build/debug/pqguard --config /tmp/pq/config --state-dir /tmp/pq/state audit || true
           .build/debug/pqguard --config /tmp/pq/config --state-dir /tmp/pq/state plan ssh-kex || true
-          .build/debug/pqguard --config /tmp/pq/config --state-dir /tmp/pq/state fix ssh-kex --yes || true
+          .build/debug/pqguard --config /tmp/pq/config --state-dir /tmp/pq/state fix ssh-kex --yes
           cat /tmp/pq/config
-          ssh -F /tmp/pq/config -G example | grep -i '^kexalgorithms'
+          # The fix must make ssh offer a post-quantum algorithm first.
+          ssh -F /tmp/pq/config -G example | grep -iE '^kexalgorithms (mlkem768x25519-sha256|sntrup761x25519-sha512)'
           .build/debug/pqguard --config /tmp/pq/config --state-dir /tmp/pq/state undo ssh-kex
           cat /tmp/pq/config
 

@@ -7,7 +7,8 @@ import SwiftUI
 /// Created stopped; `AppModel.start()` starts it only outside sandboxed test runs, so tests never hit the network.
 @MainActor
 final class Updates: ObservableObject {
-    private let controller = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: nil, userDriverDelegate: nil)
+    private let reminders = UpdateReminders()
+    private lazy var controller = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: nil, userDriverDelegate: reminders)
     private var cancellables: Set<AnyCancellable> = []
 
     @Published private(set) var canCheck = false
@@ -80,5 +81,16 @@ struct UpdatesSettingsSection: View {
                 Button("Check for Updates…") { updates.checkForUpdates() }.disabled(!updates.canCheck)
             }
         }
+    }
+}
+
+/// PQ Guard is a menu bar app with no Dock icon, so a scheduled update alert would open behind
+/// other windows. Sparkle's gentle reminders hand that moment to us: bring the app forward first.
+final class UpdateReminders: NSObject, SPUStandardUserDriverDelegate {
+    var supportsGentleScheduledUpdateReminders: Bool { true }
+
+    func standardUserDriverWillHandleShowingUpdate(_ handleShowingUpdate: Bool, forUpdate update: SUAppcastItem, state: SPUUserUpdateState) {
+        guard handleShowingUpdate, !state.userInitiated else { return }
+        DispatchQueue.main.async { NSApp.activate(ignoringOtherApps: true) }
     }
 }

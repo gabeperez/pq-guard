@@ -650,7 +650,7 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Open PQ Guard at login", isOn: Binding(get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
+                Toggle("Open PQ Guard at login", isOn: Binding(get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) })).disabled(model.sandboxed)
                 Text("PQ Guard re-checks at login, after macOS updates, on wake, every 6 hours, and whenever ~/.ssh or /etc/ssh changes.")
                     .font(.caption).foregroundStyle(.secondary)
             }
