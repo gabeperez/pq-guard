@@ -72,8 +72,8 @@ without it leaves existing installs on the old version.
 The appcast is signed with Sparkle's EdDSA key. The private key lives only in the login keychain (created
 once with Sparkle's `generate_keys`, found in `.build/artifacts/sparkle/Sparkle/bin/` after `swift build`);
 `Info.plist` holds just the public key (`SUPublicEDKey`). Never export the private key into the repo. If it
-is lost, existing installs can't verify new updates, so keep a backup (`generate_keys -x <file>`) somewhere
-safe and offline.
+is lost, existing installs can't verify new updates. `scripts/backup-sparkle-key.sh` exports it into an
+AES-256 encrypted disk image (your passphrase), saves it to Documents and uploads it to Google Drive with `gws`.
 
 The DMG window is laid out by `packaging/dmg_settings.py` (dmgbuild, run through `uvx`) over a background
 drawn by `packaging/make_dmg_background.swift`.
