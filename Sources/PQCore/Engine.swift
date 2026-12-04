@@ -168,10 +168,22 @@ public final class Engine: @unchecked Sendable {
             throw PQError.notApplicable("That Host line can't be changed safely. Edit ~/.ssh/config by hand.")
         }
         let inspector = SSHInspector(env: env)
+        // Every other host must resolve exactly as before (removing a block can also drop an Include
+        // or a Match final that other hosts relied on).
+        let others = inspector.aliases(configText: String(decoding: data, as: UTF8.self)).filter { !removal.removed.contains($0) }
+        let before = Dictionary(uniqueKeysWithValues: others.map { ($0, inspector.effective(host: $0)) })
         let outcome = try SafeFile.replace(env.sshConfig, with: Data(removal.text.utf8), expectedSHA256: SafeFile.sha256(data),
                                            backupDir: env.backupDir, backupLabel: "ssh-config") { candidate in
             let eff = inspector.effective(host: "*", config: candidate)
             guard eff.ok else { throw PQError.validationFailed(eff.error) }
+            let changed = others.filter { host in
+                guard let old = before[host], old.ok else { return false }
+                let new = inspector.effective(host: host, config: candidate)
+                return !new.ok || new.values != old.values
+            }
+            guard changed.isEmpty else {
+                throw PQError.validationFailed("Removing it would also change the settings of \(changed.joined(separator: ", ")).")
+            }
         }
         var record = AppliedRecord(ruleId: Self.hostRemovalId, appliedAt: Date(), targetPath: outcome.target.path,
                                    backupPath: outcome.backup?.path, originalExisted: true,

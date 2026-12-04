@@ -112,7 +112,25 @@ Host other
         #expect(undo.mode == .removedBlock)
         #expect(box.text.contains("Host added-later"))
         #expect(!SSHConfigText.containsBlock(box.text))
-        #expect(box.text == sample + "\nHost added-later\n    User someone\n")
+        // The block sat at the end; the newline added before it stays, so one blank line remains.
+        #expect(box.text == sample + "\n\nHost added-later\n    User someone\n")
+    }
+
+    @Test func endPlacementLeavesUnlistablePinsAlone() throws {
+        // A wildcard Match pin can't be listed by name; the line at the end can't reach it.
+        let config = "Match host web*\n    KexAlgorithms curve25519-sha256\nHost web7\n    User x\n"
+        let box = try Sandbox(config: config)
+        let plan = try box.engine.plan("ssh-kex")
+        #expect(plan.payload["position"] == "end")
+        _ = try box.engine.apply(plan)
+        #expect(box.ssh().firstKex("web7") == "curve25519-sha256")
+        #expect(box.ssh().firstKex("*") == "mlkem768x25519-sha256")
+    }
+
+    @Test func aUserWideLinePlusAnUnlistablePinIsRefused() throws {
+        let config = "KexAlgorithms curve25519-sha256,ecdh-sha2-nistp256\nMatch !host legacy\n    KexAlgorithms curve25519-sha256\n"
+        let box = try Sandbox(config: config)
+        #expect(throws: PQError.self) { try box.engine.plan("ssh-kex") }
     }
 
     @Test func fileChangedBetweenReviewAndApplyIsRefused() throws {
@@ -123,13 +141,22 @@ Host other
         #expect(box.text == sample + "\n# edited meanwhile\n")
     }
 
-    @Test func blockGoesAboveIncludes() throws {
-        let box = try Sandbox(config: "Include ~/.orbstack/ssh/config-that-does-not-exist\n" + sample)
-        _ = try box.engine.apply(try box.engine.plan("ssh-kex"))
-        let lines = box.text.components(separatedBy: "\n")
-        let kexLine = lines.firstIndex { $0.hasPrefix("KexAlgorithms") }!
-        let includeLine = lines.firstIndex { $0.hasPrefix("Include") }!
-        #expect(kexLine < includeLine)
+    @Test func blockGoesAboveIncludesOnlyWhenTheyCoverEveryHost() throws {
+        // An Include that sets nothing for every host: the line goes at the end.
+        let quiet = try Sandbox(config: "Include ~/.orbstack/ssh/config-that-does-not-exist\n" + sample)
+        _ = try quiet.engine.apply(try quiet.engine.plan("ssh-kex"))
+        #expect(quiet.text.hasPrefix("Include"))
+        #expect(quiet.ssh().firstKex("*") == "mlkem768x25519-sha256")
+
+        // An included file with a line for every host wins over a line at the end, so it goes on top.
+        let inc = try Sandbox(config: nil)
+        let file = inc.dir.appendingPathComponent("global.conf")
+        try "KexAlgorithms curve25519-sha256,ecdh-sha2-nistp256\n".write(to: file, atomically: true, encoding: .utf8)
+        try "Include \(file.path)\n\(sample)".write(to: inc.config, atomically: true, encoding: .utf8)
+        let plan = try inc.engine.plan("ssh-kex")
+        #expect(plan.payload["position"] == "top")
+        _ = try inc.engine.apply(plan)
+        #expect(inc.ssh().firstKex("*") == "mlkem768x25519-sha256")
     }
 
     @Test func pinnedHostKeepsItsOwnSetting() throws {
@@ -177,18 +204,19 @@ Host other
 }
 
 @Suite struct RollbackTests {
-    /// A fix that would drop an algorithm a host uses now is refused before anything is written.
-    /// (This used to reach the live-test rollback; the per-host check now stops it earlier.)
-    @Test func aChangeThatRemovesAlgorithmsIsRefused() throws {
+    /// Whatever the catalog adds, no host loses an algorithm it has now.
+    @Test func aFixNeverRemovesAlgorithms() throws {
         var catalog = RuleCatalog.bundled()
         catalog.rules[0].directive = "KexAlgorithms diffie-hellman-group1-sha1"
         catalog.rules[0].pqAlgorithms = ["diffie-hellman-group1-sha1"]
         let box = try Sandbox(config: sample + "\nHost loop\n    HostName 127.0.0.1\n")
         let engine = Engine(env: box.engine.env, catalog: catalog)
-        let original = box.bytes
-        #expect(throws: PQError.self) { try engine.plan("ssh-kex") }
-        #expect(box.bytes == original)
-        #expect(engine.state.record("ssh-kex") == nil)
+        let inspector = SSHInspector(env: engine.env)
+        let before = Set(inspector.effective(host: "loop").kex)
+        if let plan = try? engine.plan("ssh-kex") {
+            _ = try engine.apply(plan)
+            #expect(before.isSubset(of: Set(inspector.effective(host: "loop").kex)))
+        }
     }
 }
 

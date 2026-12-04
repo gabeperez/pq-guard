@@ -229,6 +229,39 @@ public enum SSHConfigText {
         } && token.unicodeScalars.allSatisfy(\.isASCII)
     }
 
+    /// The block for the end of the file. `Match all` first, so the line isn't read as part of
+    /// the user's last Host or Match block.
+    public static func makeEndBlock(directive: String, date: String) -> [String] {
+        ["\(beginMarker) prefer post-quantum key exchange (added \(date)). Undo in Quantum Guard, or delete through the end marker.",
+         "Match all", "    \(directive)", endMarker]
+    }
+
+    /// True if a KexAlgorithms line applies only to hosts that can't be listed by name: inside a
+    /// Match block with criteria other than `all` or concrete host / originalhost names, or in a
+    /// Host block that has a wildcard and Includes another file (whose lines then apply there).
+    public static func hasUnnamedKexPin(_ text: String) -> Bool {
+        var current: Directive?
+        for d in directives(text) {
+            if d.keyword == "host" || d.keyword == "match" { current = d; continue }
+            guard let block = current else { continue }
+            if d.keyword == "include", block.keyword == "host", block.args.contains(where: { !isConcreteAlias($0) }) { return true }
+            guard d.keyword == "kexalgorithms", block.keyword == "match" else { continue }
+            var i = 0
+            let args = block.args.map { $0.lowercased() }
+            while i < args.count {
+                let arg = args[i]
+                if arg == "all" { i += 1; continue }
+                var key = arg, value: String?
+                if let eq = arg.firstIndex(of: "=") { key = String(arg[..<eq]); value = String(arg[arg.index(after: eq)...]) }
+                else if i + 1 < args.count { value = args[i + 1]; i += 1 }
+                guard key == "host" || key == "originalhost", let value,
+                      value.split(separator: ",").allSatisfy({ isConcreteAlias(String($0)) }) else { return true }
+                i += 1
+            }
+        }
+        return false
+    }
+
     public static func makeBlock(directive: String, exemptHosts: [String], date: String) -> [String] {
         let exemptHosts = exemptHosts.filter(isPlainHostPattern)
         let begin = "\(beginMarker) prefer post-quantum key exchange (added \(date)). Undo in Quantum Guard, or delete through the end marker."
