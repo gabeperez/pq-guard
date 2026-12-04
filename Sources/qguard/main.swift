@@ -59,7 +59,8 @@ let engine = Engine(env: env)
 /// Every line goes through here, so output never shows the home folder path, and with --redact
 /// never shows Host names either.
 let redactAliases: [String] = redact
-    ? SSHInspector(env: env).aliases(configText: (try? String(contentsOf: env.sshConfig, encoding: .utf8)) ?? "")
+    ? Redact.hostNames(in: (try? String(contentsOf: env.sshConfig, encoding: .utf8)) ?? "",
+                       aliases: SSHInspector(env: env).aliases(configText: (try? String(contentsOf: env.sshConfig, encoding: .utf8)) ?? ""))
     : []
 func clean(_ s: String) -> String { redact ? Redact.full(s, aliases: redactAliases) : Redact.home(s) }
 func print(_ items: Any..., separator: String = " ", terminator: String = "\n") {
@@ -67,11 +68,21 @@ func print(_ items: Any..., separator: String = " ", terminator: String = "\n") 
 }
 func writeErr(_ s: String) { FileHandle.standardError.write(Data(clean(s).utf8)) }
 
+/// Redacts each string value before it becomes JSON, so keys and escapes are never touched.
 func emit<T: Encodable>(_ value: T) {
     let enc = JSONEncoder()
-    enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+    enc.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
     enc.dateEncodingStrategy = .iso8601
-    print(String(decoding: try! enc.encode(value), as: UTF8.self))
+    let tree = try! JSONSerialization.jsonObject(with: enc.encode(value), options: [.fragmentsAllowed])
+    func walk(_ v: Any) -> Any {
+        if let s = v as? String { return clean(s) }
+        if let a = v as? [Any] { return a.map(walk) }
+        if let d = v as? [String: Any] { return d.mapValues(walk) }
+        return v
+    }
+    let data = try! JSONSerialization.data(withJSONObject: walk(tree),
+                                           options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes, .fragmentsAllowed])
+    Swift.print(String(decoding: data, as: UTF8.self))
 }
 
 /// `qguard audit --json`. Documented in docs/cli-json.md; bump schemaVersion on any breaking change.

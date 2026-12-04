@@ -289,10 +289,13 @@ public final class GitHTTPSRule: PQRule, @unchecked Sendable {
         if let earlier = ctx.state.record(spec.id) {
             // Restoring the first backup is only safe if nothing else changed the file in between;
             // otherwise keep the new backup, and Undo falls back to removing each host's setting.
-            if earlier.writtenSHA256 == before.map(SafeFile.sha256) {
+            if earlier.writtenSHA256 == before.map(SafeFile.sha256) && earlier.extra["perHost"] == nil {
                 record.backupPath = earlier.backupPath
                 record.originalExisted = earlier.originalExisted
                 record.originalSHA256 = earlier.originalSHA256
+            } else {
+                // The newest backup already holds the earlier hosts' lines, so restoring it would leave them.
+                record.extra["perHost"] = "1"
             }
             let all = (earlier.extra["hosts"] ?? "").split(separator: ",").map(String.init) + hosts
             record.extra["hosts"] = all.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.joined(separator: ",")
@@ -309,7 +312,7 @@ public final class GitHTTPSRule: PQRule, @unchecked Sendable {
         try SafeFile.checkUndoPaths(record, env: ctx.env) { SafeFile.isHomeDotfile($0, env: ctx.env, names: [".gitconfig", ".config/git/config"]) }
         let url = URL(fileURLWithPath: record.targetPath)
         let current = FileManager.default.contents(atPath: url.path)
-        if current.map(SafeFile.sha256) == record.writtenSHA256 {
+        if current.map(SafeFile.sha256) == record.writtenSHA256, record.extra["perHost"] == nil {
             let original: Data? = record.backupPath.flatMap { FileManager.default.contents(atPath: $0) }
             if original != nil || !record.originalExisted {
                 _ = try SafeFile.replace(url, with: original, expectedSHA256: record.writtenSHA256, backupDir: nil,
@@ -319,8 +322,14 @@ public final class GitHTTPSRule: PQRule, @unchecked Sendable {
             }
         }
         let git = gitPath(ctx)
-        for host in (record.extra["hosts"] ?? "").split(separator: ",").map(String.init) where Self.keyPages[host] != nil {
-            unset(host, git: git)
+        let hosts = (record.extra["hosts"] ?? "").split(separator: ",").map(String.init).filter { Self.keyPages[$0] != nil }
+        for host in hosts { unset(host, git: git) }
+        // Confirm, so a failed `git config` (e.g. a lock file) never reports success and drops the record.
+        let left = hosts.filter {
+            self.git(git, ["config", "--global", "--fixed-value", "--get-all", "url.git@\($0):.insteadOf", "https://\($0)/"]).ok
+        }
+        guard left.isEmpty else {
+            throw PQError.commandFailed("Couldn't remove the setting for \(left.joined(separator: ", ")). Nothing else was changed; try again.")
         }
         return UndoReport(ruleId: spec.id, mode: .removedBlock,
                           message: "Your git config changed after the fix. Only Quantum Guard's insteadOf settings were removed.",

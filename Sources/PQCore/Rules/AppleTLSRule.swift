@@ -59,8 +59,8 @@ public final class AppleTLSRule: PQRule, @unchecked Sendable {
 
         if let managed = o.managed {
             if managed {
-                r.status = .notPQ
-                r.summary = "A configuration profile turns post-quantum TLS off"
+                r.status = .warning
+                r.summary = "A configuration profile allows fallback to classical TLS"
                 r.details = ["\(key) is set to true by a profile in /Library/Managed Preferences."]
                 r.fixNote = "Your admin or IT department sets this with a profile. Ask them to remove \(key)."
             } else {
@@ -71,8 +71,8 @@ public final class AppleTLSRule: PQRule, @unchecked Sendable {
         }
 
         if userOn {
-            r.status = .notPQ
-            r.summary = "\(key) is on, so Apple apps use classical TLS"
+            r.status = .warning
+            r.summary = "\(key) is on, so Apple apps can fall back to classical TLS"
             r.details = ["Set at user level: defaults read \(domain) \(key) returns \(o.user?.raw ?? "1")."]
             if o.system == true {
                 r.details.append("Also set for every user in /Library/Preferences/\(domain).plist.")
@@ -84,8 +84,8 @@ public final class AppleTLSRule: PQRule, @unchecked Sendable {
         }
 
         if o.user == nil, o.system == true {
-            r.status = .notPQ
-            r.summary = "\(key) is on for every user, so Apple apps use classical TLS"
+            r.status = .warning
+            r.summary = "\(key) is on for every user, so Apple apps can fall back to classical TLS"
             r.details = ["Set in /Library/Preferences/\(domain).plist."]
             r.fixNote = "Machine-wide setting. An admin can run: sudo defaults delete /Library/Preferences/\(domain) \(key)"
             return r
@@ -122,7 +122,7 @@ public final class AppleTLSRule: PQRule, @unchecked Sendable {
             )],
             warnings: [
                 "Running apps may keep the old setting until reopened.",
-                "Apple calls this a compatibility fallback. If something stops connecting, Undo restores the old value.",
+                "It may have been turned on for a server that fails. If something stops connecting, Undo restores it.",
             ],
             requiresAdmin: false,
             payload: ["previousType": user.type, "previousRaw": user.raw]

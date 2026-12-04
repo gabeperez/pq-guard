@@ -198,6 +198,13 @@ import Testing
         #expect(Redact.home(FileManager.default.homeDirectoryForCurrentUser.path + "/.ssh/config") == "~/.ssh/config")
     }
 
+    @Test func wildcardAndMatchHostNamesAreRedacted() {
+        let names = Redact.hostNames(in: "Host *.secretcorp.com\nMatch originalhost box,!jump.corp exec true\n", aliases: [])
+        #expect(names.contains("*.secretcorp.com") && names.contains("box") && names.contains("jump.corp"))
+        #expect(!names.contains("originalhost") && !names.contains("exec"))
+        #expect(!Redact.full("Match originalhost *,!*.secretcorp.com", aliases: names).contains("secretcorp"))
+    }
+
     @Test func outputIsKeptWhenABackgroundChildHoldsThePipe() {
         // Like a .zshrc that starts a background job: the answer must survive.
         let r = Shell.run("/bin/sh", ["-c", "echo /opt/homebrew/opt/curl/bin/curl; sleep 30 &"], timeout: 10)

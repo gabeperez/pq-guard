@@ -73,6 +73,8 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
         }
         if result.status != .pq && !blockPresent && usableDirective(ctx) == nil {
             result.fixNote = "This Mac's OpenSSH has no post-quantum key exchange yet. A macOS update adds it."
+        } else if result.status != .pq && !blockPresent, let blocker = planBlocker(ctx) {
+            result.fixNote = blocker
         } else if result.status != .pq && !blockPresent {
             result.fix = .available
         } else if result.status != .pq && blockPresent {
@@ -81,14 +83,20 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
         return result
     }
 
-    public func plan(_ ctx: RuleContext) throws -> FixPlan {
-        try SafeFile.checkReplaceable(ctx.env.sshConfig)
-        let (_, sha) = readConfig(ctx.env)
-        let text = try SafeFile.editableText(SafeFile.read(ctx.env.sshConfig), name: "~/.ssh/config")
-        if SSHConfigText.containsBlock(text) {
-            throw PQError.notApplicable("~/.ssh/config already has Quantum Guard's line.")
+    /// Why the fix can't be made, checked during the scan so a fix is never offered and then refused.
+    func planBlocker(_ ctx: RuleContext) -> String? {
+        do {
+            try SafeFile.checkReplaceable(ctx.env.sshConfig)
+            let text = try SafeFile.editableText(SafeFile.read(ctx.env.sshConfig), name: "~/.ssh/config")
+            _ = try pinnedHosts(ctx, text: text)
+            return nil
+        } catch {
+            return error.localizedDescription
         }
-        // Hosts pinned in included files count too: the line at the top would override them as well.
+    }
+
+    /// Hosts with their own KexAlgorithms line, in the config and the files it includes.
+    func pinnedHosts(_ ctx: RuleContext, text: String) throws -> (pinned: (hosts: [String], inMatchBlock: Bool, wildcardHostBlock: Bool), includedSetsKex: Bool) {
         var pinned = SSHConfigText.pinnedKexHosts(text)
         var includedSetsKex = false
         for included in ctx.inspector.includedTexts(text) {
@@ -102,6 +110,18 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
         guard unusual.isEmpty else {
             throw PQError.notApplicable("\(unusual.count) Host name(s) in your SSH config can't be copied safely (for example, ones with spaces or quotes). Edit ~/.ssh/config by hand.")
         }
+        return (pinned, includedSetsKex)
+    }
+
+    public func plan(_ ctx: RuleContext) throws -> FixPlan {
+        try SafeFile.checkReplaceable(ctx.env.sshConfig)
+        let (_, sha) = readConfig(ctx.env)
+        let text = try SafeFile.editableText(SafeFile.read(ctx.env.sshConfig), name: "~/.ssh/config")
+        if SSHConfigText.containsBlock(text) {
+            throw PQError.notApplicable("~/.ssh/config already has Quantum Guard's line.")
+        }
+        // Hosts pinned in included files count too: the line at the top would override them as well.
+        let (pinned, includedSetsKex) = try pinnedHosts(ctx, text: text)
         guard var directive = usableDirective(ctx) else {
             throw PQError.notApplicable("This Mac's OpenSSH has no post-quantum key exchange yet. A macOS update adds it.")
         }

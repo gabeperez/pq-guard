@@ -240,7 +240,9 @@ final class Onboarding: ObservableObject {
         switch step {
         case .welcome: startScan()
         case .scan: step = .fixes
-        case .fixes: selected.isEmpty ? goToYourSteps() : applySelected()
+        case .fixes:
+            for id in plans.keys where !selected.contains(id) { app.setAutoApplySuppressed(id, true) }
+            selected.isEmpty ? goToYourSteps() : applySelected()
         case .apply: goToYourSteps()
         case .yourSteps: step = .protect; refreshNotificationStatus()
         case .protect: step = .done
@@ -536,7 +538,7 @@ struct FixesStep: View {
 struct FixChoice: View {
     @ObservedObject var flow: Onboarding
     let check: CheckResult
-    @State private var expanded = false
+    @State private var expanded = true  // the exact change is shown before anything is applied
 
     var isOn: Binding<Bool> {
         Binding(get: { flow.selected.contains(check.id) },
@@ -712,6 +714,7 @@ struct UserStepCard: View {
                         switch flow.progress[check.id] {
                         case .running?: ProgressView().controlSize(.small)
                         case .done(let m)?: Label(m, systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                        case .rolledBack(let m)?: Label(m, systemImage: "arrow.uturn.backward.circle.fill").foregroundStyle(.orange)
                         case .failed(let m)?: Label(m, systemImage: "xmark.circle.fill").foregroundStyle(.red)
                         default: Button("Apply") { flow.applyOne(check.id) }.buttonStyle(.borderedProminent).tint(.green)
                         }
@@ -772,8 +775,8 @@ struct ProtectStep: View {
                     }
                 }
                 Divider()
-                SettingRow(title: "Re-apply the SSH fix automatically",
-                           detail: "Applies it when needed, if it was never applied before. Never re-applies anything you undid or removed.") {
+                SettingRow(title: "Fix SSH automatically",
+                           detail: "If SSH stops preferring post-quantum, applies the fix. Never one you skipped, undid or removed.") {
                     Toggle("", isOn: $app.autoApply).toggleStyle(.switch).labelsHidden()
                 }
             }

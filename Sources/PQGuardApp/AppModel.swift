@@ -42,6 +42,7 @@ final class AppModel: ObservableObject {
     private var timer: Timer?
     private var refreshQueued = false
     private var queuedFresh = false
+    private var queuedInteractive = false
     private var started = false
     /// Identifies the review the window is showing; results for an older request are dropped.
     private var reviewToken = UUID()
@@ -204,14 +205,21 @@ final class AppModel: ObservableObject {
 
     // MARK: Audit
 
+    /// Scans nobody asked for. They never start the user's shell (see RuleContext.interactive).
+    static let backgroundReasons: Set = ["launch", "macOS update", "config change", "wake", "periodic", "queued", "auto-apply"]
+
     func refresh(reason: String = "manual", fresh: Bool = false) {
-        if auditing { refreshQueued = true; queuedFresh = queuedFresh || fresh; return }
+        if auditing {
+            refreshQueued = true; queuedFresh = queuedFresh || fresh
+            queuedInteractive = queuedInteractive || !Self.backgroundReasons.contains(reason)
+            return
+        }
         defaults.set("\(reason) \(Date().ISO8601Format())", forKey: "lastRefresh")
         auditing = true
         let engine = engine
         let started = Date()
         // Scans nobody asked for don't start the user's shell (see RuleContext.interactive).
-        let interactive = !["launch", "macOS update", "config change", "wake", "periodic", "queued", "auto-apply"].contains(reason)
+        let interactive = !Self.backgroundReasons.contains(reason)
         Task.detached {
             let results = engine.audit(fresh: fresh, interactive: interactive)
             await MainActor.run { self.finishAudit(results, reason: reason, startedAt: started) }
@@ -233,12 +241,15 @@ final class AppModel: ObservableObject {
                 if check.status > .info { expectedDrops.remove(check.id) }
                 continue
             }
-            if let old = previous[check.id].flatMap(CheckStatus.init(rawValue:)), old <= .info, check.status == .notPQ {
+            if reason != "undo", let old = previous[check.id].flatMap(CheckStatus.init(rawValue:)), old <= .info, check.status == .notPQ {
                 let why = reason == "macOS update" ? " after a macOS update" : ""
                 notify("\(check.title) is no longer quantum-secure\(why)", "Open Quantum Guard for details.")
             }
         }
-        defaults.set(Dictionary(uniqueKeysWithValues: results.map { ($0.id, $0.status.rawValue) }), forKey: "lastStatuses")
+        // An undecided result (offline, nothing cached) keeps the last known status, so a later real drop still alerts.
+        var saved = previous
+        for check in results where check.status != .unknown { saved[check.id] = check.status.rawValue }
+        defaults.set(saved, forKey: "lastStatuses")
 
         checks = results
         lastChecked = Date()
@@ -248,9 +259,9 @@ final class AppModel: ObservableObject {
 
     private func runQueuedRefreshOrAutoApply() {
         if refreshQueued {
-            let fresh = queuedFresh
-            refreshQueued = false; queuedFresh = false
-            refresh(reason: "queued", fresh: fresh)
+            let fresh = queuedFresh, interactive = queuedInteractive
+            refreshQueued = false; queuedFresh = false; queuedInteractive = false
+            refresh(reason: interactive ? "queued manual" : "queued", fresh: fresh)
         } else {
             autoApplyIfEnabled()
         }
@@ -352,6 +363,8 @@ final class AppModel: ObservableObject {
 
     // MARK: Auto-apply
 
+    private var autoApplyRetried = false
+
     private func isAutoApplySuppressed(_ id: String) -> Bool {
         (defaults.stringArray(forKey: "autoApplySuppressed") ?? []).contains(id)
     }
@@ -389,8 +402,10 @@ final class AppModel: ObservableObject {
                     if report.rolledBack { self.setAutoApplySuppressed("ssh-kex", true) }
                     self.notify(report.rolledBack ? "Quantum Guard rolled back a change" : "SSH now prefers post-quantum key exchange",
                                 report.rolledBack ? Self.rollbackNote : "Undo is in the Quantum Guard menu.")
+                case .failure(PQError.fileChanged(_)) where !self.autoApplyRetried:
+                    self.autoApplyRetried = true  // the file changed after the scan; one re-check
                 case .failure(PQError.notApplicable(_)), .failure(PQError.fileChanged(_)):
-                    break  // the scan was out of date (e.g. the CLI changed the file); re-check below
+                    self.setAutoApplySuppressed("ssh-kex", true)  // can't be made; don't keep retrying
                 case .failure:
                     self.setAutoApplySuppressed("ssh-kex", true)
                     self.notify("Quantum Guard couldn't apply the SSH fix", "Open Quantum Guard for details.")

@@ -9,6 +9,24 @@ public enum Redact {
         return out
     }
 
+    /// Every name a Host or Match line can mention, wildcards included (a pattern like
+    /// `*.corp.example` names a company too).
+    public static func hostNames(in config: String, aliases: [String]) -> [String] {
+        var names = aliases
+        for d in SSHConfigText.directives(config) where d.keyword == "host" || d.keyword == "match" {
+            for arg in d.args {
+                for part in arg.split(separator: ",") {
+                    let name = String(part.drop { $0 == "!" })
+                    let lower = name.lowercased()
+                    if d.keyword == "match", ["all", "canonical", "final", "exec", "host", "originalhost", "user", "localuser",
+                                               "localnetwork", "tagged", "version", "sessiontype", "command"].contains(lower) { continue }
+                    if !name.isEmpty, name.contains(where: { $0.isLetter || $0.isNumber }), !names.contains(name) { names.append(name) }
+                }
+            }
+        }
+        return names
+    }
+
     /// Also hides SSH Host aliases (as host-1, host-2, ...) and the values of lines that can name a
     /// machine, user or key.
     public static func full(_ text: String, aliases: [String]) -> String {

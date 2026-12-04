@@ -570,13 +570,15 @@ struct ResultView: View {
     @EnvironmentObject var model: AppModel
     let report: ApplyReport
     let close: () -> Void
+    /// Hosts broke and the rollback didn't happen.
+    var failing: Bool { !report.regressions.isEmpty && !report.rolledBack }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Label(report.rolledBack ? "Rolled back" : "Done",
-                  systemImage: report.rolledBack ? "arrow.uturn.backward.circle.fill" : "checkmark.seal.fill")
+            Label(failing ? "Some hosts fail" : report.rolledBack ? "Rolled back" : "Done",
+                  systemImage: failing ? "exclamationmark.triangle.fill" : report.rolledBack ? "arrow.uturn.backward.circle.fill" : "checkmark.seal.fill")
                 .font(.title2.bold())
-                .foregroundStyle(report.rolledBack ? .orange : .green)
+                .foregroundStyle(failing ? .red : report.rolledBack ? .orange : .green)
             Text(report.message).fixedSize(horizontal: false, vertical: true)
 
             if let check = model.checks.first(where: { $0.id == report.ruleId }) {
@@ -618,7 +620,8 @@ struct ResultView: View {
             }
 
             HStack {
-                Text(report.rolledBack ? "Your original file is back in place." : "Undo any time from the Quantum Guard menu.")
+                Text(failing ? "The change is still applied. Undo it from the Quantum Guard menu."
+                     : report.rolledBack ? "Your original file is back in place." : "Undo any time from the Quantum Guard menu.")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("Done", action: close).keyboardShortcut(.defaultAction)
@@ -655,8 +658,8 @@ struct SettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Fixes") {
-                Toggle("Apply the SSH fix automatically", isOn: $model.autoApply)
-                Text("Off by default. Applies only the verified SSH fix, with the same backup, validation and live test. Never re-applies a fix you undid or removed.")
+                Toggle("Fix SSH automatically", isOn: $model.autoApply)
+                Text("Off by default. Same backup and checks as a manual fix. Never applies one you skipped, undid or removed.")
                     .font(.caption).foregroundStyle(.secondary)
                 Toggle("Live-test hosts when applying the SSH fix", isOn: $model.liveTestOnFix)
                 Toggle("Include the hosts in my SSH config", isOn: $model.includeMyHosts)

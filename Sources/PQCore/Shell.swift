@@ -47,7 +47,9 @@ public enum Shell {
         var keys = ["HOME", "USER", "LOGNAME", "TMPDIR"]
         if keepAgent { keys.append("SSH_AUTH_SOCK") }
         for key in keys { if let v = inherited[key] { env[key] = v } }
-        if env["HOME"] == nil { env["HOME"] = NSHomeDirectory() }
+        // Always the account's home: the rules read, back up and undo files there, so a different
+        // $HOME must never make a child process (git, zsh) edit another file.
+        env["HOME"] = FileManager.default.homeDirectoryForCurrentUser.path
         if env["USER"] == nil { env["USER"] = NSUserName() }
         return env
     }
@@ -63,6 +65,8 @@ public enum Shell {
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
         process.environment = environment ?? baseEnvironment()
+        // A fixed folder, so git's includeIf "gitdir:" rules don't change results with where qguard runs.
+        process.currentDirectoryURL = URL(fileURLWithPath: "/")
         process.standardInput = FileHandle.nullDevice
         let out = Pipe(), err = Pipe()
         process.standardOutput = out

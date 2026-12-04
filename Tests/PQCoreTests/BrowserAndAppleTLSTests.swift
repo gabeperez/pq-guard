@@ -209,24 +209,24 @@ struct FakeMac {
 
     @Test func userLevelOnOffersFix() {
         let r = decide(user: on)
-        #expect(r.status == .notPQ)
+        #expect(r.status == .warning)
         #expect(r.fix == .available)
     }
 
     @Test func managedAndSystemAreReportOnly() {
         let managed = decide(user: on, managed: true)
-        #expect(managed.status == .notPQ)
+        #expect(managed.status == .warning)
         #expect(managed.fix == .none)
         #expect(managed.fixNote?.contains("admin or IT") == true)
         // A profile forcing it off wins over the user's value.
         #expect(decide(user: on, managed: false).status == .pq)
 
         let system = decide(system: true)
-        #expect(system.status == .notPQ)
+        #expect(system.status == .warning)
         #expect(system.fix == .none)
         // User true on top of system true: deleting the user value wouldn't help, so no fix.
         let both = decide(user: on, system: true)
-        #expect(both.status == .notPQ)
+        #expect(both.status == .warning)
         #expect(both.fix == .none)
         // The user's explicit false overrides the machine-wide true.
         #expect(decide(user: off, system: true).status == .pq)

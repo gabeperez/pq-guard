@@ -58,7 +58,10 @@ public final class CurlRule: PQRule, @unchecked Sendable {
         }
 
         if !pq {
-            if Self.brewPrefix() == nil {
+            if let prefix = Self.brewPrefix(), curl == "\(prefix)/opt/curl/bin/curl" {
+                // Homebrew's curl is already first; a PATH line wouldn't help.
+                result.fixNote = "Homebrew's curl is first but too old. Run: brew upgrade curl"
+            } else if Self.brewPrefix() == nil {
                 result.fix = .needsPrerequisite
                 result.fixNote = "Install Homebrew first (brew.sh), then Quantum Guard can switch curl."
             } else if !LoginShell.isSupported(shell) {
