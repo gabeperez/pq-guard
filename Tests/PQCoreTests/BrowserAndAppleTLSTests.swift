@@ -55,9 +55,12 @@ struct FakeMac {
     }
 
     @Test func chromiumThresholds() {
-        let old = BrowserChecks.chromium(name: "Google Chrome", version: "130.0.1", chromiumMajor: 130, policy: nil, policyDomain: "com.google.Chrome", spec: browserSpec)
+        let old = BrowserChecks.chromium(name: "Google Chrome", version: "123.0.1", chromiumMajor: 123, policy: nil, policyDomain: "com.google.Chrome", spec: browserSpec)
         #expect(old.status == .notPQ)
         #expect(old.advice == "Update Google Chrome.")
+        // 124-130 offered the pre-standard X25519Kyber768 hybrid: partly post-quantum.
+        let kyber = BrowserChecks.chromium(name: "Google Chrome", version: "130.0.1", chromiumMajor: 130, policy: nil, policyDomain: "com.google.Chrome", spec: browserSpec)
+        #expect(kyber.status == .warning)
         let first = BrowserChecks.chromium(name: "Google Chrome", version: "131.0.1", chromiumMajor: 131, policy: nil, policyDomain: "com.google.Chrome", spec: browserSpec)
         #expect(first.status == .pq)
         let unknown = BrowserChecks.chromium(name: "Arc", version: "1.89.1", chromiumMajor: nil, policy: nil, policyDomain: nil, spec: browserSpec)
@@ -155,7 +158,7 @@ struct FakeMac {
         #expect(BrowserChecks.scan(env: mac.env, spec: browserSpec) { _ in nil }.isEmpty)
 
         try mac.app("Google Chrome.app", version: "140.0.1.2")
-        try mac.app("Brave Browser.app", version: "130.1.70.1", inHome: true)
+        try mac.app("Brave Browser.app", version: "120.1.70.1", inHome: true)
         try mac.app("Arc.app", version: "1.89.1")
         try mac.app("Firefox.app", version: "145.0")
         try mac.plist(mac.env.systemPath("/Library/Managed Preferences/com.google.Chrome.plist"),

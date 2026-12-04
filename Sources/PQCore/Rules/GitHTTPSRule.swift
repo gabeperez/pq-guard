@@ -16,9 +16,19 @@ public final class GitHTTPSRule: PQRule, @unchecked Sendable {
         Shell.run(git, args, environment: Shell.baseEnvironment(keepAgent: agent), timeout: 20)
     }
 
+    /// True if any insteadOf rule (following [include]s) sends https://host/ to SSH, in either the
+    /// `git@host:` or the `ssh://git@host/` form.
     func isRouted(_ host: String, git: String) -> Bool {
-        let r = self.git(git, ["config", "--global", "--get-all", "url.git@\(host):.insteadof"])
-        return r.stdout.lineList.contains { $0.trimmingCharacters(in: .whitespaces) == "https://\(host)/" }
+        let r = self.git(git, ["config", "--global", "--includes", "--get-regexp", #"^url\..*\.insteadof$"#])
+        for line in r.stdout.lineList {
+            let parts = line.split(separator: " ", maxSplits: 1).map(String.init)
+            guard parts.count == 2 else { continue }
+            let value = parts[1].trimmingCharacters(in: .whitespaces)
+            guard value == "https://\(host)/" || value == "https://\(host)" else { continue }
+            let base = parts[0].dropFirst("url.".count).dropLast(".insteadof".count).lowercased()
+            if base.hasPrefix("git@\(host):") || base.hasPrefix("ssh://git@\(host)/") || base.hasPrefix("ssh://git@\(host):") { return true }
+        }
+        return false
     }
 
     /// Which TLS library git's HTTPS transport is linked against.
@@ -30,28 +40,49 @@ public final class GitHTTPSRule: PQRule, @unchecked Sendable {
         return r.stdout.contains("/usr/lib/libcurl")
     }
 
-    func sshKexIsPQ(_ ctx: RuleContext) -> Bool {
-        guard let first = ctx.inspector.effective(host: "*").kex.first else { return false }
+    func sshKexIsPQ(_ ctx: RuleContext) -> Bool { sshKexIsPQ(ctx, host: "*") }
+
+    /// Per host, because a `Host github.com` block can pin its own classical KexAlgorithms.
+    func sshKexIsPQ(_ ctx: RuleContext, host: String) -> Bool {
+        guard let first = ctx.inspector.effective(host: host).kex.first else { return false }
         let pq = RuleCatalog.bundled().spec("ssh-kex")?.pqAlgorithms ?? []
         return pq.contains(first)
     }
 
-    enum Access: String { case works, keyNotAdded, notUsed }
+    enum Access: String { case works, keyNotAdded, notUsed, unreachable }
 
-    /// Uses the user's own key and agent: this is the one check that is meant to log in.
-    func sshAuthWorks(_ host: String) -> Bool {
-        let r = Shell.run("/usr/bin/ssh", ["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "git@\(host)"],
-                          environment: Shell.baseEnvironment(keepAgent: true), timeout: 15)
+    /// Uses the user's own key and agent, exactly like `git clone git@host:…`: this is the one check
+    /// that logs in. Forwarding, connection sharing and remote commands from the user's config are off.
+    func sshAuth(_ host: String) -> Access {
+        var args = ["-T"]
+        for o in ["BatchMode=yes", "ConnectTimeout=8", "UpdateHostKeys=no", "ForwardAgent=no", "ForwardX11=no",
+                  "ClearAllForwardings=yes", "ControlMaster=no", "ControlPath=none", "RemoteCommand=none",
+                  "PermitLocalCommand=no"] { args += ["-o", o] }
+        args += ["--", "git@\(host)"]
+        let r = Shell.run("/usr/bin/ssh", args, environment: Shell.baseEnvironment(keepAgent: true), timeout: 15)
         let text = r.combined.lowercased()
-        return text.contains("successfully authenticated") || text.contains("welcome to gitlab")
-            || text.contains("authenticated via ssh key") || text.contains("logged in as")
+        if text.contains("successfully authenticated") || text.contains("welcome to gitlab")
+            || text.contains("authenticated via ssh key") || text.contains("logged in as") { return .works }
+        // Only a refused key means the key isn't added; offline, DNS or timeouts say nothing about it.
+        return text.contains("permission denied") ? .keyNotAdded : .unreachable
     }
 
-    /// A host with no entry in known_hosts has never been used over SSH from this Mac,
-    /// so it doesn't count against the status.
+    /// A host with no entry in known_hosts has never been used over SSH from this Mac, so it doesn't
+    /// count against the status. Looks the host up the way ssh would: its HostName, Port and
+    /// UserKnownHostsFile from the config.
     func knownHost(_ host: String, ctx: RuleContext) -> Bool {
-        let file = ctx.env.home.appendingPathComponent(".ssh/known_hosts").path
-        return Shell.run("/usr/bin/ssh-keygen", ["-F", host, "-f", file], timeout: 5).ok
+        let eff = ctx.inspector.effective(host: host)
+        let name = eff.values["hostname"] ?? host
+        let port = eff.values["port"] ?? "22"
+        let key = port == "22" ? name : "[\(name)]:\(port)"
+        var files = (eff.values["userknownhostsfile"] ?? "~/.ssh/known_hosts").split(separator: " ").map(String.init)
+        if files.isEmpty { files = ["~/.ssh/known_hosts"] }
+        for file in files {
+            let path = file.hasPrefix("~/") ? ctx.env.home.path + file.dropFirst(1) : file
+            guard FileManager.default.fileExists(atPath: path) else { continue }
+            if Shell.run("/usr/bin/ssh-keygen", ["-F", key, "-f", path], timeout: 5).ok { return true }
+        }
+        return false
     }
 
     /// A working key is cached for a day; a missing one only briefly, so adding the key
@@ -63,8 +94,8 @@ public final class GitHTTPSRule: PQRule, @unchecked Sendable {
             if ctx.state.cached(key, maxAge: 24 * 3600) == "works" { return .works }
             if ctx.state.cached(key, maxAge: 120) == "keyNotAdded" { return .keyNotAdded }
         }
-        let result: Access = sshAuthWorks(host) ? .works : .keyNotAdded
-        ctx.state.setCached(key, result.rawValue)
+        let result = sshAuth(host)
+        if result != .unreachable { ctx.state.setCached(key, result.rawValue) }
         return result
     }
 
@@ -127,15 +158,30 @@ public final class GitHTTPSRule: PQRule, @unchecked Sendable {
             if routed.contains(host) { line = "HTTPS URLs go over SSH" }
             else if access[host] == .notUsed { line = "not used over SSH on this Mac" }
             else if access[host] == .works { line = "your SSH key works; HTTPS URLs still use TLS" }
+            else if access[host] == .unreachable { line = "couldn't reach it to check your SSH key" }
             else { line = sshPQ ? "your SSH key isn't added yet" : "HTTPS URLs use TLS" }
             result.details.append("\(host): \(line)")
         }
         if systemCurl == true { result.details.append("git's HTTPS transport links Apple's /usr/lib/libcurl (LibreSSL 3.3.6), which is classical.") }
 
-        let pending = inUse.filter { !routed.contains($0) }
+        // Going over SSH only counts if SSH to that host is post-quantum.
+        let classicalSSH = routed.filter { !sshKexIsPQ(ctx, host: $0) }
+        let pending = inUse.filter { !routed.contains($0) || classicalSSH.contains($0) }
         if pending.isEmpty {
             result.status = .pq
             result.summary = inUse.count == 1 ? "\(Self.keyPages[inUse[0]]?.0 ?? inUse[0]) clones go over post-quantum SSH" : "Git hosts go over post-quantum SSH"
+            return result
+        }
+        if pending.allSatisfy(classicalSSH.contains) {
+            let names = pending.map { Self.keyPages[$0]?.0 ?? $0 }.joined(separator: ", ")
+            result.status = .notPQ
+            result.summary = "\(names) clones go over SSH, but SSH isn't post-quantum yet"
+            if sshPQ {
+                result.fixNote = "~/.ssh/config sets its own classical KexAlgorithms for \(pending.joined(separator: ", ")). PQ Guard leaves that line alone."
+            } else {
+                result.fix = .needsPrerequisite
+                result.fixNote = "Fix SSH key exchange first."
+            }
             return result
         }
         result.status = .notPQ
@@ -145,13 +191,17 @@ public final class GitHTTPSRule: PQRule, @unchecked Sendable {
             result.fixNote = "Fix SSH key exchange first. Routing git through SSH only helps once SSH is post-quantum."
             return result
         }
-        let ready = pending.filter { access[$0] == .works }
+        let ready = pending.filter { access[$0] == .works && !classicalSSH.contains($0) }
         if !ready.isEmpty {
             result.summary = "\(ready.map { Self.keyPages[$0]?.0 ?? $0 }.joined(separator: ", ")) clones use classical TLS"
             result.fix = .available
             return result
         }
-        let host = pending[0]
+        guard let host = pending.first(where: { access[$0] == .keyNotAdded }) else {
+            result.status = .unknown
+            result.summary = "Couldn't reach \(pending.map { Self.keyPages[$0]?.0 ?? $0 }.joined(separator: ", ")) to check your SSH key"
+            return result
+        }
         let (name, url) = Self.keyPages[host] ?? (host, "https://\(host)")
         result.summary = "Your SSH key isn't on \(name) yet"
         result.fix = .needsSetup
@@ -175,7 +225,7 @@ public final class GitHTTPSRule: PQRule, @unchecked Sendable {
         var skipped: [String] = []
         let fresh = RuleContext(env: ctx.env, state: ctx.state, fresh: true)
         for host in candidates {
-            if access(host, ctx: fresh) == .works { working.append(host) } else { skipped.append(host) }
+            if access(host, ctx: fresh) == .works && sshKexIsPQ(ctx, host: host) { working.append(host) } else { skipped.append(host) }
         }
         guard !working.isEmpty else {
             throw PQError.notApplicable("None of \(candidates.joined(separator: ", ")) accepted your SSH key, so git can't switch to SSH for them. Add your key to the host first.")

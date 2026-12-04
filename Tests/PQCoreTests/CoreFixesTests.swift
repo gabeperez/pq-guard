@@ -74,3 +74,20 @@ import Testing
         #expect(LoginShell.profile(for: "/bin/bash", home: mac.env.home)?.url.lastPathComponent == ".bash_profile")
     }
 }
+
+@Suite struct ShellAndProbeTests {
+    @Test func outputIsKeptWhenABackgroundChildHoldsThePipe() {
+        // Like a .zshrc that starts a background job: the answer must survive.
+        let r = Shell.run("/bin/sh", ["-c", "echo /opt/homebrew/opt/curl/bin/curl; sleep 30 &"], timeout: 10)
+        #expect(r.stdout.contains("/opt/homebrew/opt/curl/bin/curl"))
+    }
+
+    @Test func hostNamesThatLookLikeOptionsAreNeverUsed() throws {
+        let mac = try FakeMac()
+        let inspector = SSHInspector(env: mac.env)
+        #expect(inspector.aliases(configText: "Host -oProxyCommand=touch good\n").contains("good"))
+        #expect(!inspector.aliases(configText: "Host -oProxyCommand=touch good\n").contains { $0.hasPrefix("-") })
+        let probe = inspector.probe(host: "-oProxyCommand=/usr/bin/true", pqAlgorithms: [])
+        #expect(probe.kex == nil && probe.error == "Not a valid host name")
+    }
+}

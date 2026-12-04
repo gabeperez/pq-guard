@@ -43,6 +43,10 @@ let fresh = takeFlag("--fresh")
 let yes = takeFlag("--yes")
 let live = takeFlag("--live")
 let mine = takeFlag("--mine")
+if let unknown = args.first(where: { $0.hasPrefix("-") }) {
+    FileHandle.standardError.write(Data("Unknown option: \(unknown)\n\n\(usage)\n".utf8))
+    exit(64)
+}
 
 let env = PQEnvironment.current(
     sshConfig: configPath.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath).standardizedFileURL },
@@ -111,16 +115,20 @@ func printCheck(_ c: CheckResult) {
     if c.canUndo { print("          Undo: pqguard undo \(c.id)") }
 }
 
-func printPlan(_ p: FixPlan) {
-    print("\(p.title)\n")
-    print(p.explanation + "\n")
-    for s in p.steps {
-        print("\(s.title)\(s.path.map { " (\($0))" } ?? "")")
-        print(s.preview.split(separator: "\n", omittingEmptySubsequences: false).map { "    " + $0 }.joined(separator: "\n"))
-        print()
+/// With --json, stdout carries only the JSON report, so the human-readable plan goes to stderr.
+func printPlan(_ p: FixPlan, toStderr: Bool = false) {
+    func say(_ s: String = "") {
+        if toStderr { FileHandle.standardError.write(Data((s + "\n").utf8)) } else { print(s) }
     }
-    for w in p.warnings { print("Note: \(w)") }
-    if p.requiresAdmin { print("This fix asks for your admin password.") }
+    say("\(p.title)\n")
+    say(p.explanation + "\n")
+    for s in p.steps {
+        say("\(s.title)\(s.path.map { " (\($0))" } ?? "")")
+        say(s.preview.split(separator: "\n", omittingEmptySubsequences: false).map { "    " + $0 }.joined(separator: "\n"))
+        say()
+    }
+    for w in p.warnings { say("Note: \(w)") }
+    if p.requiresAdmin { say("This fix asks for your admin password.") }
 }
 
 func printProbes(_ title: String, _ probes: [ProbeResult]) {
@@ -160,13 +168,14 @@ case "fix":
     guard let id = rest.first else { print(usage); exit(64) }
     do {
         let plan = try engine.plan(id)
-        printPlan(plan)
+        printPlan(plan, toStderr: json)
         if !yes {
-            print("\nApply this change? [y/N] ", terminator: "")
+            if json { FileHandle.standardError.write(Data("\nApply this change? [y/N] ".utf8)) }
+            else { print("\nApply this change? [y/N] ", terminator: "") }
             guard readLine()?.lowercased().hasPrefix("y") == true else { print("Nothing changed."); exit(0) }
         }
-        let hosts = live ? engine.liveHosts(includeMine: mine) : []
-        if !hosts.isEmpty { print("Testing \(hosts.joined(separator: ", ")) before and after…") }
+        let hosts = live && id == "ssh-kex" ? engine.liveHosts(includeMine: mine) : []
+        if !hosts.isEmpty && !json { print("Testing \(hosts.joined(separator: ", ")) before and after…") }
         let report = try engine.apply(plan, liveHosts: hosts)
         let code: Int32 = report.rolledBack || !report.regressions.isEmpty ? 3 : 0
         if json { emit(report); exit(code) }

@@ -145,7 +145,11 @@ No telemetry, accounts or analytics. Everything runs on your Mac. The only netwo
 ones you can see in the app:
 
 - SSH key-exchange tests to `github.com`, `gitlab.com`, `bitbucket.org` (and your own SSH hosts, if you turn
-  that on). Every login method is off, so no key or password is sent.
+  that on). Every login method is off and the connection stops at the host-key check, so no key, password
+  or user name is sent and nothing is written to `known_hosts`.
+- For the Git check, once SSH is post-quantum: `ssh -T git@github.com` (and GitLab or Bitbucket, only if
+  they're already in your `known_hosts`) with your own SSH key, the same login `git clone` does, to see
+  whether your key is added there.
 - One HTTPS request to `https://pq.cloudflareresearch.com/cdn-cgi/trace` to see which TLS group curl negotiates.
 - `brew install curl`, only if you approve the curl fix.
 - Once a day, the update check downloads `appcast.xml` from this repo's GitHub Releases (Sparkle). Turn it

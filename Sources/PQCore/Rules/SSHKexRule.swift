@@ -53,8 +53,12 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
         }
 
         result.details.append("Effective order: " + star.kex.prefix(5).joined(separator: ", ") + (star.kex.count > 5 ? ", …" : ""))
-        if !starPQ, let source = inspector.systemPreferenceSource() {
-            result.details.append(source)
+        if !starPQ {
+            if let own = SSHConfigText.topLevelKex(text) {
+                result.details.append("Your ~/.ssh/config sets: KexAlgorithms \(own)")
+            } else if let source = inspector.systemPreferenceSource() {
+                result.details.append(source)
+            }
         }
         if let pinned = Optional(SSHConfigText.pinnedKexHosts(text)), !pinned.hosts.isEmpty {
             result.details.append("Your config sets KexAlgorithms for: \(pinned.hosts.joined(separator: ", ")). The fix leaves those hosts alone.")

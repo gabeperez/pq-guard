@@ -16,8 +16,25 @@ private final class Flag: @unchecked Sendable {
     var isSet: Bool { lock.lock(); defer { lock.unlock() }; return value }
 }
 
+/// Output collected in chunks under a lock, so a reader thread still blocked on a pipe that a
+/// background grandchild holds open never races with the caller, and what arrived is kept.
 private final class DataBox: @unchecked Sendable {
-    var data = Data()
+    private let lock = NSLock()
+    private var buffer = Data()
+    func append(_ chunk: Data) { lock.lock(); buffer.append(chunk); lock.unlock() }
+    var data: Data { lock.lock(); defer { lock.unlock() }; return buffer }
+
+    /// read(2) returns as soon as any bytes arrive (FileHandle.read(upToCount:) waits for the full count).
+    func drain(_ handle: FileHandle) {
+        let fd = handle.fileDescriptor
+        var buf = [UInt8](repeating: 0, count: 65536)
+        while true {
+            let n = read(fd, &buf, buf.count)
+            if n > 0 { append(Data(buf[0..<n])); continue }
+            if n < 0 && errno == EINTR { continue }
+            return
+        }
+    }
 }
 
 public enum Shell {
@@ -65,9 +82,9 @@ public enum Shell {
         group.enter()
         // Dedicated threads, not DispatchQueue.global(): when many checks run at once on a Mac with
         // few cores, GCD's pool can be starved and the reads never start, which returned empty output.
-        Thread.detachNewThread { outBox.data = out.fileHandleForReading.readDataToEndOfFile(); group.leave() }
+        Thread.detachNewThread { outBox.drain(out.fileHandleForReading); group.leave() }
         group.enter()
-        Thread.detachNewThread { errBox.data = err.fileHandleForReading.readDataToEndOfFile(); group.leave() }
+        Thread.detachNewThread { errBox.drain(err.fileHandleForReading); group.leave() }
 
         let timedOut = Flag()
         let killer = DispatchWorkItem {

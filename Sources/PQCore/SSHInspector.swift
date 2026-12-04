@@ -32,7 +32,8 @@ public struct SSHInspector: Sendable {
     /// `ssh -G host`: the fully resolved client config, without connecting.
     public func effective(host: String, config: URL? = nil) -> Effective {
         withConfigArgs(config) { extra in
-            let r = Shell.run(env.sshBinary, extra + ["-G", host], timeout: 15)
+            // `--` so a host name can never be read as an option (e.g. "-oProxyCommand=…").
+            let r = Shell.run(env.sshBinary, extra + ["-G", "--", host], timeout: 15)
             var values: [String: String] = [:]
             for line in r.stdout.lineList {
                 guard let space = line.firstIndex(of: " ") else { continue }
@@ -53,8 +54,8 @@ public struct SSHInspector: Sendable {
     /// Hosts worth checking: "*" plus every concrete alias in the user config and the files it includes.
     public func aliases(configText: String) -> [String] {
         var out = ["*"]
-        for alias in SSHConfigText.hostAliases(configText) where !out.contains(alias) { out.append(alias) }
-        for alias in includedAliases(configText) where !out.contains(alias) { out.append(alias) }
+        for alias in SSHConfigText.hostAliases(configText) + includedAliases(configText)
+            where !out.contains(alias) && !alias.hasPrefix("-") { out.append(alias) }
         return out
     }
 
@@ -99,7 +100,13 @@ public struct SSHInspector: Sendable {
     /// are switched off, so no key or password is ever offered. Key exchange happens before
     /// authentication, so ssh still reports the algorithm, then fails to log in.
     public func probe(host: String, config: URL? = nil, pqAlgorithms: Set<String>, extraOptions: [String] = [], timeout: TimeInterval = 12) -> ProbeResult {
+        guard !host.hasPrefix("-") else {
+            return ProbeResult(host: host, kex: nil, isPQ: false, error: "Not a valid host name", skipped: nil)
+        }
         let eff = effective(host: host, config: config)
+        guard eff.ok else {
+            return ProbeResult(host: host, kex: nil, isPQ: false, error: "ssh couldn't read the config for this host", skipped: nil)
+        }
         if eff.values["proxyjump"] != nil || eff.values["proxycommand"] != nil {
             return ProbeResult(host: host, kex: nil, isPQ: false, error: nil,
                                skipped: "Uses a jump host or proxy command; skipped so nothing is sent to the jump host.")
@@ -109,11 +116,15 @@ public struct SSHInspector: Sendable {
             "KbdInteractiveAuthentication=no", "GSSAPIAuthentication=no", "HostbasedAuthentication=no",
             "IdentityAgent=none", "UpdateHostKeys=no", "ConnectTimeout=6",
             "ControlMaster=no", "ControlPath=none", "ClearAllForwardings=yes", "PermitLocalCommand=no",
+            // Key exchange finishes before the host key is checked, so the result is the same, but
+            // nothing is written to known_hosts and the connection stops before any login request.
+            "StrictHostKeyChecking=yes", "UserKnownHostsFile=/dev/null", "GlobalKnownHostsFile=/dev/null",
+            "KnownHostsCommand=none", "RemoteCommand=none", "ProxyCommand=none", "ProxyJump=none",
         ]
         let r: ShellResult = withConfigArgs(config) { extra in
             var args = extra + ["-v", "-T", "-n"]
             for o in extraOptions + options { args += ["-o", o] }
-            args += [host, "true"]
+            args += ["--", host, "true"]
             return Shell.run(env.sshBinary, args, environment: Shell.baseEnvironment(keepAgent: false), timeout: timeout)
         }
         let text = r.stderr

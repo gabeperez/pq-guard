@@ -103,6 +103,11 @@ public enum BrowserChecks {
                                   lines: ["\(label): Chromium version unknown, so PQ Guard can't tell whether it offers post-quantum TLS."],
                                   advice: nil)
         }
+        if m >= 124 && m < pqMajor {
+            return BrowserFinding(name: name, status: .warning,
+                                  lines: ["\(label): offers X25519Kyber768, the pre-standard post-quantum hybrid. Chromium \(pqMajor) and later use the standard X25519MLKEM768."],
+                                  advice: "Update \(name).")
+        }
         if m < pqMajor {
             return BrowserFinding(name: name, status: .notPQ,
                                   lines: ["\(label): classical TLS. Post-quantum key exchange is on by default from Chromium \(pqMajor)."],
