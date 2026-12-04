@@ -444,11 +444,11 @@ struct ProbeLine<Trailing: View>: View {
     @State private var hovering = false
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: probe.isPQ ? "checkmark.circle.fill" : (probe.reachedKex ? "xmark.circle" : "minus.circle"))
-                .foregroundStyle(probe.isPQ ? .green : (probe.reachedKex ? .red : .secondary))
+            Image(systemName: probe.symbol)
+                .foregroundStyle(probe.isPQ ? .green : (probe.reachedKex && probe.unverified != true ? .red : .secondary))
             Text(probe.host).font(.caption)
             Spacer()
-            Text(probe.kex ?? probe.skipped ?? probe.error ?? "?")
+            Text(probe.label)
                 .font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             trailing().opacity(hovering ? 1 : 0)
         }
@@ -632,9 +632,9 @@ struct KexCell: View {
     var body: some View {
         HStack(spacing: 4) {
             if let p = probe {
-                Image(systemName: p.isPQ ? "checkmark.circle.fill" : (p.reachedKex ? "xmark.circle" : "minus.circle"))
-                    .foregroundStyle(p.isPQ ? .green : (p.reachedKex ? .red : .secondary))
-                Text(p.kex ?? p.error ?? p.skipped ?? "?").font(.caption.monospaced())
+                Image(systemName: p.symbol)
+                    .foregroundStyle(p.isPQ ? .green : (p.reachedKex && p.unverified != true ? .red : .secondary))
+                Text(p.label).font(.caption.monospaced())
             } else {
                 Text("not tested").font(.caption).foregroundStyle(.secondary)
             }

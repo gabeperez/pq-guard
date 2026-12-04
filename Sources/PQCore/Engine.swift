@@ -23,7 +23,9 @@ public final class Engine: @unchecked Sendable {
         }
     }
 
-    func context(fresh: Bool = false) -> RuleContext { RuleContext(env: env, state: state, fresh: fresh) }
+    func context(fresh: Bool = false, interactive: Bool = true) -> RuleContext {
+        RuleContext(env: env, state: state, fresh: fresh, interactive: interactive)
+    }
 
     public func rule(_ id: String) throws -> PQRule {
         guard let r = rules.first(where: { $0.spec.id == id }) else { throw PQError.unknownRule(id) }
@@ -33,9 +35,9 @@ public final class Engine: @unchecked Sendable {
     public var sshRule: SSHKexRule? { rules.first { $0 is SSHKexRule } as? SSHKexRule }
 
     /// Runs every rule's detection concurrently; results keep catalog order.
-    public func audit(only ids: [String]? = nil, fresh: Bool = false) -> [CheckResult] {
+    public func audit(only ids: [String]? = nil, fresh: Bool = false, interactive: Bool = true) -> [CheckResult] {
         let selected = rules.filter { ids == nil || ids!.contains($0.spec.id) }
-        let ctx = context(fresh: fresh)
+        let ctx = context(fresh: fresh, interactive: interactive)
         let out = UnsafeMutableBufferPointer<CheckResult?>.allocate(capacity: selected.count)
         out.initialize(repeating: nil)
         defer { out.deallocate() }

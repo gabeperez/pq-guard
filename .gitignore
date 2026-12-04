@@ -4,3 +4,19 @@ build/
 dist/
 .DS_Store
 launch/
+
+# Never commit secrets, signing material or release artifacts.
+.env
+.env.*
+*.p8
+*.p12
+*.pem
+*.key
+*.cer
+*.mobileprovision
+id_*
+!id_*.pub
+*.dmg
+*.zip
+appcast.xml
+*sparkle*private*

@@ -8,7 +8,8 @@ import SwiftUI
 @MainActor
 final class Updates: ObservableObject {
     private let reminders = UpdateReminders()
-    private lazy var controller = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: nil, userDriverDelegate: reminders)
+    private let feed = FeedPin()
+    private lazy var controller = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: feed, userDriverDelegate: reminders)
     private var cancellables: Set<AnyCancellable> = []
 
     @Published private(set) var canCheck = false
@@ -41,6 +42,7 @@ final class Updates: ObservableObject {
         // arguments (silent installs, another feed). If any are present, skip updates this run.
         let args = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
         guard !args.keys.contains(where: { $0.hasPrefix("SU") }) else { return }
+        _ = controller.updater.clearFeedURLFromUserDefaults()
         controller.startUpdater()
         started = true
         updater.publisher(for: \.canCheckForUpdates)
@@ -96,5 +98,13 @@ final class UpdateReminders: NSObject, SPUStandardUserDriverDelegate {
     func standardUserDriverWillHandleShowingUpdate(_ handleShowingUpdate: Bool, forUpdate update: SUAppcastItem, state: SPUUserUpdateState) {
         guard handleShowingUpdate, !state.userInitiated else { return }
         DispatchQueue.main.async { NSApp.activate(ignoringOtherApps: true) }
+    }
+}
+
+/// Sparkle lets a saved `SUFeedURL` setting override Info.plist, and any app can write that setting.
+/// Always use the feed built into the app.
+final class FeedPin: NSObject, SPUUpdaterDelegate {
+    func feedURLString(for updater: SPUUpdater) -> String? {
+        Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String
     }
 }

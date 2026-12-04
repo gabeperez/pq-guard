@@ -5,7 +5,23 @@ public struct RuleContext: Sendable {
     public var state: StateStore
     /// Skip cached network results.
     public var fresh: Bool
+    /// False for scans nobody asked for (login, wake, timer, file changes). Those never start the
+    /// user's shell, because that runs their startup files under Quantum Guard's name.
+    public var interactive: Bool = true
     public var inspector: SSHInspector { SSHInspector(env: env) }
+
+    /// Where the user's shell finds `command`. Background scans reuse the last answer; nil means
+    /// there is none yet.
+    public func which(_ command: String, fallback: String) -> String? {
+        let shell = LoginShell.userShell()
+        let key = "which|\(shell)|\(command)"
+        guard interactive else {
+            return state.cached(key, maxAge: .greatestFiniteMagnitude).map { $0.isEmpty ? fallback : $0 }
+        }
+        let found = LoginShell.which(command, shell: shell)
+        state.setCached(key, found ?? "")
+        return found ?? fallback
+    }
 }
 
 /// One fix rule: detect, plan (the exact change, shown for consent), apply, undo.
@@ -124,6 +140,8 @@ enum LoginShell {
         let dir = r.stdout.lineList.map { $0.trimmingCharacters(in: .whitespaces) }.last { $0.hasPrefix("/") }
         return dir.map { URL(fileURLWithPath: String($0)) } ?? home
     }
+
+    static func isSupported(_ shell: String) -> Bool { ["zsh", "bash"].contains((shell as NSString).lastPathComponent) }
 
     /// The file a PATH line goes in, and how to syntax-check it without running it.
     static func profile(for shell: String, home: URL) -> (url: URL, check: [String])? {

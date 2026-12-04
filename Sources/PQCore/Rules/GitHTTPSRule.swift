@@ -8,8 +8,8 @@ public final class GitHTTPSRule: PQRule, @unchecked Sendable {
 
     var hosts: [String] { spec.gitHosts ?? ["github.com"] }
 
-    func gitPath() -> String {
-        LoginShell.which("git", shell: LoginShell.userShell()) ?? "/usr/bin/git"
+    func gitPath(_ ctx: RuleContext) -> String {
+        ctx.which("git", fallback: "/usr/bin/git") ?? "/usr/bin/git"
     }
 
     func git(_ git: String, _ args: [String], agent: Bool = false) -> ShellResult {
@@ -58,7 +58,7 @@ public final class GitHTTPSRule: PQRule, @unchecked Sendable {
         if !env.usesDefaultSSHConfig { args += ["-F", env.sshConfig.path] }
         for o in ["BatchMode=yes", "ConnectTimeout=8", "UpdateHostKeys=no", "ForwardAgent=no", "ForwardX11=no",
                   "ClearAllForwardings=yes", "ControlMaster=no", "ControlPath=none", "RemoteCommand=none",
-                  "PermitLocalCommand=no"] { args += ["-o", o] }
+                  "PermitLocalCommand=no", "StrictHostKeyChecking=yes", "CheckHostIP=no"] { args += ["-o", o] }
         args += ["--", "git@\(host)"]
         let r = Shell.run("/usr/bin/ssh", args, environment: Shell.baseEnvironment(keepAgent: true), timeout: 15)
         let text = r.combined.lowercased()
@@ -135,7 +135,7 @@ public final class GitHTTPSRule: PQRule, @unchecked Sendable {
     public func detect(_ ctx: RuleContext) -> CheckResult {
         var result = CheckResult(id: spec.id, title: spec.title, group: spec.group, status: .unknown, summary: "")
         result.canUndo = ctx.state.record(spec.id) != nil
-        let git = gitPath()
+        let git = gitPath(ctx)
         guard FileManager.default.isExecutableFile(atPath: git) else {
             result.status = .info
             result.summary = "Git isn't installed"
@@ -228,7 +228,7 @@ public final class GitHTTPSRule: PQRule, @unchecked Sendable {
 
     public func plan(_ ctx: RuleContext) throws -> FixPlan {
         guard sshKexIsPQ(ctx) else { throw PQError.notApplicable("Fix SSH key exchange first.") }
-        let git = gitPath()
+        let git = gitPath(ctx)
         let candidates = hosts.filter { !isRouted($0, git: git) && knownHost($0, ctx: ctx) }
         var working: [String] = []
         var skipped: [String] = []
@@ -318,7 +318,7 @@ public final class GitHTTPSRule: PQRule, @unchecked Sendable {
                 return UndoReport(ruleId: spec.id, mode: .restoredBackup, message: "Restored your git config byte for byte.", byteIdentical: identical)
             }
         }
-        let git = gitPath()
+        let git = gitPath(ctx)
         for host in (record.extra["hosts"] ?? "").split(separator: ",").map(String.init) where Self.keyPages[host] != nil {
             unset(host, git: git)
         }

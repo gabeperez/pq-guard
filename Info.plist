@@ -16,6 +16,8 @@
 	<key>LSUIElement</key><true/>
 	<key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
 	<key>SUFeedURL</key><string>https://github.com/gabeperez/quantum-guard/releases/latest/download/appcast.xml</string>
+	<key>SURequireSignedFeed</key><true/>
+	<key>SUVerifyUpdateBeforeExtraction</key><true/>
 	<key>SUPublicEDKey</key><string>2/VNcbVwoQwBnu8sj/atx+TpoMfGTO7DkNxQFlN+aSY=</string>
 	<key>SUEnableAutomaticChecks</key><true/>
 	<key>SUScheduledCheckInterval</key><integer>86400</integer>

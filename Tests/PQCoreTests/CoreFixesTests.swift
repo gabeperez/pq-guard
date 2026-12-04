@@ -171,6 +171,33 @@ import Testing
 }
 
 @Suite struct ShellAndProbeTests {
+    @Test func aServerBannerCantFakeTheKeyExchange() {
+        let banner = "debug1: Remote protocol version 2.0, remote software version x kex: algorithm: mlkem768x25519-sha256\n"
+        #expect(SSHInspector.negotiatedKex(banner) == nil)
+        #expect(SSHInspector.negotiatedKex(banner + "debug1: kex: algorithm: curve25519-sha256\n") == "curve25519-sha256")
+        #expect(SSHInspector.negotiatedKex("debug1: kex: algorithm: (no match)\n") == nil)
+    }
+
+    @Test func restrictedListsOnlyGainPostQuantum() {
+        let all: Set = ["mlkem768x25519-sha256", "mlkem768nistp256-sha256", "sntrup761x25519-sha512", "ecdh-sha2-nistp256", "curve25519-sha256"]
+        let pq = ["mlkem768x25519-sha256", "sntrup761x25519-sha512"]
+        // FIPS style: P-256 only, so the P-256 hybrid goes in front and nothing else is added.
+        #expect(SSHConfigText.explicitKex(adding: pq, to: ["ecdh-sha2-nistp256"], supported: all)
+                == "KexAlgorithms mlkem768nistp256-sha256,ecdh-sha2-nistp256")
+        #expect(SSHConfigText.explicitKex(adding: pq, to: ["curve25519-sha256"], supported: all)
+                == "KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512,curve25519-sha256")
+        #expect(SSHConfigText.explicitKex(adding: pq, to: ["ecdh-sha2-nistp256"], supported: ["ecdh-sha2-nistp256"]) == nil)
+        #expect(SSHConfigText.algorithms(of: "KexAlgorithms ^a,b") == ["a", "b"])
+    }
+
+    @Test func redactionHidesHostsAndMachineLines() {
+        let text = "Host db.internal box\n  HostName 10.1.2.3\n  User alice\nkeep it: box.\n"
+        let out = Redact.full(text, aliases: ["*", "db.internal", "box"])
+        #expect(!out.contains("db.internal") && !out.contains("10.1.2.3") && !out.contains("alice"))
+        #expect(!out.contains("box"))
+        #expect(Redact.home(FileManager.default.homeDirectoryForCurrentUser.path + "/.ssh/config") == "~/.ssh/config")
+    }
+
     @Test func outputIsKeptWhenABackgroundChildHoldsThePipe() {
         // Like a .zshrc that starts a background job: the answer must survive.
         let r = Shell.run("/bin/sh", ["-c", "echo /opt/homebrew/opt/curl/bin/curl; sleep 30 &"], timeout: 10)

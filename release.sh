@@ -58,7 +58,12 @@ tiffutil -cathidpicheck "$STAGE/bg.png" "$STAGE/bg@2x.png" -out "$STAGE/backgrou
 echo "→ DMG…"
 mkdir -p dist
 rm -f "$DMG"
-uvx --quiet --from 'dmgbuild==2.0.0' dmgbuild -s packaging/dmg_settings.py \
+# dmgbuild and its dependencies are locked by hash: this code runs while the release is being signed.
+VENV="$ROOT/.build/dmgbuild-venv"
+rm -rf "$VENV"
+uv venv --quiet --python 3.12 "$VENV"
+uv pip install --quiet --require-hashes --no-deps --python "$VENV/bin/python" -r packaging/dmgbuild-requirements.txt
+"$VENV/bin/dmgbuild" -s packaging/dmg_settings.py \
     -D app="$APP" -D background="$STAGE/background.tiff" -D icon="$ROOT/AppIcon.icns" \
     "Quantum Guard" "$DMG"
 codesign --force --timestamp --sign "$DEVID" "$DMG"
@@ -85,7 +90,7 @@ cp "$DMG" "$STAGE/appcast/"
     --maximum-deltas 0 \
     -o dist/appcast.xml "$STAGE/appcast"
 for want in "sparkle:version>$BUILD<" "sparkle:shortVersionString>$VERSION<" "sparkle:minimumSystemVersion>15.0<" \
-            "releases/download/v$VERSION/$(basename "$DMG")" "sparkle:edSignature="; do
+            "releases/download/v$VERSION/$(basename "$DMG")" "sparkle:edSignature=" "<!-- sparkle-signatures:"; do
     grep -q "$want" dist/appcast.xml || { echo "✗ appcast.xml is missing $want" >&2; exit 1; }
 done
 

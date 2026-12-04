@@ -66,9 +66,24 @@ public final class RemoteLoginRule: PQRule, @unchecked Sendable {
         return result
     }
 
+    /// The KexAlgorithms value of Apple's active crypto profile (crypto.conf links to apple.conf or fips.conf).
+    static func profileKex(_ path: String = "/etc/ssh/crypto.conf") -> String? {
+        guard let data = FileManager.default.contents(atPath: path), let text = String(data: data, encoding: .utf8) else { return nil }
+        return SSHConfigText.directives(text).first { $0.keyword == "kexalgorithms" }?.args.first
+    }
+
     public func plan(_ ctx: RuleContext) throws -> FixPlan {
-        guard let line = SSHConfigText.directive(spec.directive ?? "", keepingOnly: supported(ctx.env)) else {
+        let supported = supported(ctx.env)
+        guard var line = SSHConfigText.directive(spec.directive ?? "", keepingOnly: supported) else {
             throw PQError.notApplicable("This Mac's OpenSSH has no post-quantum key exchange yet. A macOS update adds it.")
+        }
+        // An explicit profile list (FIPS) is a limit: `^` would widen it to OpenSSH's defaults.
+        if let profile = Self.profileKex(), let c = profile.first, !"^+-".contains(c) {
+            guard let explicit = SSHConfigText.explicitKex(adding: SSHConfigText.algorithms(of: line),
+                                                           to: profile.split(separator: ",").map(String.init), supported: supported) else {
+                throw PQError.notApplicable("The SSH server's crypto profile has no post-quantum version here. Nothing was changed.")
+            }
+            line = explicit
         }
         let content = ["# Quantum Guard: post-quantum key exchange for Remote Login (added \(Dates.day())). Undo in Quantum Guard.", line]
         return FixPlan(

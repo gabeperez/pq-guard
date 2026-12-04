@@ -105,7 +105,7 @@ public enum Shell {
         if ProcessInfo.processInfo.environment["PQGUARD_TRACE"] != nil {
             let line = String(format: "SHELL %.2fs status=%d timedOut=%@ %@ %@\n", Date().timeIntervalSince(started),
                               process.terminationStatus, timedOut.isSet ? "yes" : "no", executable, arguments.joined(separator: " "))
-            FileHandle.standardError.write(Data(line.utf8))
+            FileHandle.standardError.write(Data(Redact.home(line).utf8))
         }
         return ShellResult(
             status: process.terminationStatus,

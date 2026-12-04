@@ -210,8 +210,10 @@ final class AppModel: ObservableObject {
         auditing = true
         let engine = engine
         let started = Date()
+        // Scans nobody asked for don't start the user's shell (see RuleContext.interactive).
+        let interactive = !["launch", "macOS update", "config change", "wake", "periodic", "queued", "auto-apply"].contains(reason)
         Task.detached {
-            let results = engine.audit(fresh: fresh)
+            let results = engine.audit(fresh: fresh, interactive: interactive)
             await MainActor.run { self.finishAudit(results, reason: reason, startedAt: started) }
         }
     }

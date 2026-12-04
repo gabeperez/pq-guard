@@ -9,7 +9,8 @@ Don't open a public issue for anything that could let Quantum Guard be used to c
 run a command it shouldn't, or send something off the Mac.
 
 Include the macOS version, the Quantum Guard version, and the steps to reproduce. A sanitized copy of the
-config file involved helps; remove host names, user names and addresses first.
+config file involved helps; remove host names, user names and addresses first. To share `qguard` output,
+add `--redact`, which hides them for you.
 
 ## Scope
 

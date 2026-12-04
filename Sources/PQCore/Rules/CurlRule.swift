@@ -37,7 +37,10 @@ public final class CurlRule: PQRule, @unchecked Sendable {
         var result = CheckResult(id: spec.id, title: spec.title, group: spec.group, status: .unknown, summary: "")
         result.canUndo = ctx.state.record(spec.id) != nil
         let shell = LoginShell.userShell()
-        let curl = LoginShell.which("curl", shell: shell) ?? "/usr/bin/curl"
+        guard let curl = ctx.which("curl", fallback: "/usr/bin/curl") else {
+            result.summary = "Checked when you open Quantum Guard"
+            return result
+        }
         let lib = Shell.run(curl, ["--version"], timeout: 5).stdout.lineList.first?
             .split(separator: " ").first { $0.contains("SSL") }.map(String.init) ?? "unknown TLS library"
 
@@ -58,7 +61,7 @@ public final class CurlRule: PQRule, @unchecked Sendable {
             if Self.brewPrefix() == nil {
                 result.fix = .needsPrerequisite
                 result.fixNote = "Install Homebrew first (brew.sh), then Quantum Guard can switch curl."
-            } else if LoginShell.profile(for: shell, home: ctx.env.home) == nil {
+            } else if !LoginShell.isSupported(shell) {
                 result.fixNote = "Your shell (\(shell)) isn't supported. Put Homebrew's curl first in PATH by hand."
             } else if result.canUndo {
                 result.fixNote = "Quantum Guard's PATH line is in place. Open a new Terminal window."

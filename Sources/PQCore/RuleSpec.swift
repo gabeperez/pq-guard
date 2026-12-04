@@ -82,7 +82,8 @@ public struct RuleCatalog: Codable, Sendable {
           "pqAlgorithms": [
             "mlkem768x25519-sha256",
             "sntrup761x25519-sha512",
-            "sntrup761x25519-sha512@openssh.com"
+            "sntrup761x25519-sha512@openssh.com",
+            "mlkem768nistp256-sha256"
           ],
           "dropInPath": "/etc/ssh/sshd_config.d/000-pq-guard.conf"
         },

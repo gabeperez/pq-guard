@@ -5,7 +5,7 @@ let usage = """
 qguard: find and safely fix what keeps this Mac from being quantum-secure.
 
 Usage:
-  qguard audit [--json] [--fresh]        Check every rule
+  qguard audit [--json] [--fresh]        Check every rule (add --redact before sharing the output)
   qguard plan <rule>                     Show the exact change a fix would make
   qguard fix <rule> [--yes] [--live] [--mine]
                                           Review, then apply (asks unless --yes).
@@ -19,6 +19,7 @@ Usage:
 Options:
   --config PATH     Use this ssh config instead of ~/.ssh/config (test on a copy)
   --state-dir PATH  Keep state and backups here instead of ~/Library/Application Support/PQ Guard
+  --redact          Hide your Host names and the HostName, User and key lines, for bug reports
 
 Rules: ssh-kex, curl-path, git-https, remote-login, apple-tls, browsers
 """
@@ -43,6 +44,7 @@ let fresh = takeFlag("--fresh")
 let yes = takeFlag("--yes")
 let live = takeFlag("--live")
 let mine = takeFlag("--mine")
+let redact = takeFlag("--redact")
 if let unknown = args.first(where: { $0.hasPrefix("-") && $0 != "-h" && $0 != "--help" }) {
     FileHandle.standardError.write(Data("Unknown option: \(unknown)\n\n\(usage)\n".utf8))
     exit(64)
@@ -53,6 +55,17 @@ let env = PQEnvironment.current(
     stateDir: stateDir.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
 )
 let engine = Engine(env: env)
+
+/// Every line goes through here, so output never shows the home folder path, and with --redact
+/// never shows Host names either.
+let redactAliases: [String] = redact
+    ? SSHInspector(env: env).aliases(configText: (try? String(contentsOf: env.sshConfig, encoding: .utf8)) ?? "")
+    : []
+func clean(_ s: String) -> String { redact ? Redact.full(s, aliases: redactAliases) : Redact.home(s) }
+func print(_ items: Any..., separator: String = " ", terminator: String = "\n") {
+    Swift.print(clean(items.map { "\($0)" }.joined(separator: separator)), terminator: terminator)
+}
+func writeErr(_ s: String) { FileHandle.standardError.write(Data(clean(s).utf8)) }
 
 func emit<T: Encodable>(_ value: T) {
     let enc = JSONEncoder()
@@ -118,7 +131,7 @@ func printCheck(_ c: CheckResult) {
 /// With --json, stdout carries only the JSON report, so the human-readable plan goes to stderr.
 func printPlan(_ p: FixPlan, toStderr: Bool = false) {
     func say(_ s: String = "") {
-        if toStderr { FileHandle.standardError.write(Data((s + "\n").utf8)) } else { print(s) }
+        if toStderr { writeErr(s + "\n") } else { print(s) }
     }
     say("\(p.title)\n")
     say(p.explanation + "\n")
@@ -135,13 +148,12 @@ func printProbes(_ title: String, _ probes: [ProbeResult]) {
     guard !probes.isEmpty else { return }
     print(title)
     for p in probes {
-        let what = p.kex ?? p.skipped ?? p.error ?? "?"
-        print("  \(p.isPQ ? "PQ " : "-- ") \(p.host.padding(toLength: 22, withPad: " ", startingAt: 0)) \(what)")
+        print("  \(p.isPQ ? "PQ " : p.unverified == true ? "?? " : "-- ") \(p.host.padding(toLength: 22, withPad: " ", startingAt: 0)) \(p.label)")
     }
 }
 
 func fail(_ error: Error) -> Never {
-    FileHandle.standardError.write(Data("qguard: \(error.localizedDescription)\n".utf8))
+    writeErr("qguard: \(error.localizedDescription)\n")
     exit(1)
 }
 
@@ -170,10 +182,10 @@ case "fix":
         let plan = try engine.plan(id)
         printPlan(plan, toStderr: json)
         if !yes {
-            if json { FileHandle.standardError.write(Data("\nApply this change? [y/N] ".utf8)) }
+            if json { writeErr("\nApply this change? [y/N] ") }
             else { print("\nApply this change? [y/N] ", terminator: "") }
             guard readLine()?.lowercased().hasPrefix("y") == true else {
-                if json { FileHandle.standardError.write(Data("Nothing changed.\n".utf8)) } else { print("Nothing changed.") }
+                if json { writeErr("Nothing changed.\n") } else { print("Nothing changed.") }
                 exit(0)
             }
         }

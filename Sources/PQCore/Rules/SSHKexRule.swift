@@ -102,9 +102,23 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
         guard unusual.isEmpty else {
             throw PQError.notApplicable("\(unusual.count) Host name(s) in your SSH config can't be copied safely (for example, ones with spaces or quotes). Edit ~/.ssh/config by hand.")
         }
-        guard let directive = usableDirective(ctx) else {
+        guard var directive = usableDirective(ctx) else {
             throw PQError.notApplicable("This Mac's OpenSSH has no post-quantum key exchange yet. A macOS update adds it.")
         }
+        // The fix may only add post-quantum algorithms. If `^` would also allow others (a restricted
+        // list), list the current ones explicitly instead.
+        let before = ctx.inspector.effective(host: "*").kex
+        var explicit = false
+        if !before.isEmpty, let after = effectiveKex(ctx, text: text, directive: directive),
+           !Set(after).subtracting(before).isSubset(of: SSHConfigText.algorithms(of: directive)) {
+            guard let line = SSHConfigText.explicitKex(adding: SSHConfigText.algorithms(of: directive), to: before,
+                                                       supported: Set(ctx.inspector.supportedKex())) else {
+                throw PQError.notApplicable("Your SSH settings limit key exchange to methods with no post-quantum version here. Nothing was changed.")
+            }
+            directive = line
+            explicit = true
+        }
+        let allowed = Set(before).union(SSHConfigText.algorithms(of: directive))
         let block = SSHConfigText.makeBlock(directive: directive, exemptHosts: pinned.hosts, date: Dates.day())
         let target = (try? SafeFile.resolveTarget(ctx.env.sshConfig)) ?? ctx.env.sshConfig
 
@@ -127,6 +141,9 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
         if pinned.inMatchBlock {
             warnings.append("A Match block in your config sets KexAlgorithms. Quantum Guard's line overrides it.")
         }
+        if explicit {
+            warnings.append("Your settings limit key exchange, so the line lists the allowed methods with post-quantum first. Nothing else is allowed.")
+        }
         if sha == nil {
             warnings.append("~/.ssh/config doesn't exist yet. Quantum Guard will create it with permissions 600.")
         }
@@ -134,12 +151,27 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
         return FixPlan(
             ruleId: spec.id,
             title: "Prefer post-quantum SSH key exchange",
-            explanation: "Adds one KexAlgorithms line at the top of ~/.ssh/config, between two marker comments. The ^ puts post-quantum algorithms first and keeps the classical ones as fallback, so older servers still connect. No system files change. No admin password needed.",
+            explanation: "Adds one KexAlgorithms line at the top of ~/.ssh/config, between two marker comments. "
+                + (explicit ? "It lists the methods you allow now, with post-quantum first, so older servers still connect. "
+                            : "The ^ puts post-quantum algorithms first and keeps the classical ones as fallback, so older servers still connect. ")
+                + "No system files change. No admin password needed.",
             steps: [PlanStep(kind: .editFile, title: "Edit ~/.ssh/config", path: target.path, preview: Preview.insertion(block, before: text))],
             warnings: warnings,
             requiresAdmin: false,
-            payload: ["block": block.joined(separator: "\n"), "sourceSHA": sha ?? ""]
+            payload: ["block": block.joined(separator: "\n"), "sourceSHA": sha ?? "",
+                      "allowedKex": before.isEmpty ? "" : allowed.sorted().joined(separator: ",")]
         )
+    }
+
+    /// What ssh would use for `*` with the line added, checked on a temporary copy.
+    func effectiveKex(_ ctx: RuleContext, text: String, directive: String) -> [String]? {
+        try? ctx.env.ensureDirectories()
+        let url = ctx.env.tmpDir.appendingPathComponent("candidate-\(UUID().uuidString.prefix(8)).conf")
+        let candidate = SSHConfigText.insert(block: [directive], into: text)
+        guard FileManager.default.createFile(atPath: url.path, contents: Data(candidate.utf8), attributes: [.posixPermissions: 0o600]) else { return nil }
+        defer { try? FileManager.default.removeItem(at: url) }
+        let eff = ctx.inspector.effective(host: "*", config: url)
+        return eff.ok ? eff.kex : nil
     }
 
     public func apply(_ plan: FixPlan, _ ctx: RuleContext) throws -> AppliedRecord {
@@ -152,6 +184,7 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
 
         let inspector = ctx.inspector
         let pq = pqSet
+        let allowed = (plan.payload["allowedKex"] ?? "").split(separator: ",").map(String.init)
         let outcome = try SafeFile.replace(
             ctx.env.sshConfig, with: Data(newText.utf8), expectedSHA256: sha,
             backupDir: ctx.env.backupDir, backupLabel: "ssh-config"
@@ -160,6 +193,9 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
             guard eff.ok else { throw PQError.validationFailed(eff.error) }
             guard let first = eff.kex.first, pq.contains(first) else {
                 throw PQError.validationFailed("With the change, ssh would still offer \(eff.kex.first ?? "nothing") first.")
+            }
+            if !allowed.isEmpty, let extra = eff.kex.first(where: { !allowed.contains($0) }) {
+                throw PQError.validationFailed("The change would also allow \(extra), which your settings don't allow now.")
             }
         }
         return AppliedRecord(

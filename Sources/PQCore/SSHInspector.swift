@@ -121,10 +121,9 @@ public struct SSHInspector: Sendable {
             "KbdInteractiveAuthentication=no", "GSSAPIAuthentication=no", "HostbasedAuthentication=no",
             "IdentityAgent=none", "UpdateHostKeys=no", "ConnectTimeout=6",
             "ControlMaster=no", "ControlPath=none", "ClearAllForwardings=yes", "PermitLocalCommand=no",
-            // Key exchange finishes before the host key is checked, so the result is the same, but
-            // nothing is written to known_hosts and the connection stops before any login request.
-            "StrictHostKeyChecking=yes", "UserKnownHostsFile=/dev/null", "GlobalKnownHostsFile=/dev/null",
-            "KnownHostsCommand=none", "RemoteCommand=none", "ProxyCommand=none", "ProxyJump=none",
+            // The host key is checked against known_hosts (read only, never written), so a machine in the
+            // middle can't pass off its own key exchange as the server's.
+            "StrictHostKeyChecking=yes", "CheckHostIP=no", "KnownHostsCommand=none", "RemoteCommand=none", "ProxyCommand=none", "ProxyJump=none",
         ]
         let r: ShellResult = withConfigArgs(config) { extra in
             var args = extra + ["-v", "-T", "-n"]
@@ -145,16 +144,21 @@ public struct SSHInspector: Sendable {
                 error = text.lineList.last { !$0.hasPrefix("debug") }.map(String.init) ?? "Failed (exit \(r.status))"
             }
         }
-        return ProbeResult(host: host, kex: kex, isPQ: kex.map(pqAlgorithms.contains) ?? false, error: error, skipped: nil)
+        let verified = text.lineList.contains { $0.hasPrefix("debug1: Host '") && $0.contains("' is known and matches the ") }
+        var result = ProbeResult(host: host, kex: kex, isPQ: verified && (kex.map(pqAlgorithms.contains) ?? false), error: error, skipped: nil)
+        if kex != nil && !verified { result.unverified = true }
+        return result
     }
 
     /// The algorithm from `ssh -v` output. A failed negotiation logs "kex: algorithm: (no match)",
     /// which must count as no key exchange, not as an algorithm.
     public static func negotiatedKex(_ stderr: String) -> String? {
-        for line in stderr.lineList {
-            guard let range = line.range(of: "kex: algorithm: ") else { continue }
-            let value = String(line[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
-            return value.hasPrefix("(") || value.isEmpty ? nil : value
+        // Whole lines only: a server's version banner is logged too and could contain this text.
+        let prefix = "debug1: kex: algorithm: "
+        for line in stderr.lineList where line.hasPrefix(prefix) {
+            let value = String(line.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+            let isName = !value.isEmpty && value.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "-@.".contains($0)) }
+            return isName ? value : nil
         }
         return nil
     }

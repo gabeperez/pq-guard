@@ -115,6 +115,24 @@ public enum SSHConfigText {
         return kept.isEmpty ? nil : "\(parts[0]) \(prefix)\(kept.joined(separator: ","))"
     }
 
+    /// The algorithm names in a `KexAlgorithms` line, without a leading ^, + or -.
+    public static func algorithms(of directive: String) -> [String] {
+        let parts = directive.split(separator: " ", maxSplits: 1)
+        guard parts.count == 2 else { return [] }
+        return parts[1].trimmingCharacters(in: CharacterSet(charactersIn: "^+-")).split(separator: ",").map(String.init)
+    }
+
+    /// `^` puts algorithms in front of OpenSSH's built-in list, which is wider than a restricted list
+    /// (Apple's FIPS profile, or the user's own KexAlgorithms line). For those, this lists the current
+    /// algorithms explicitly with post-quantum ones in front, so nothing else becomes allowed. A list
+    /// with no X25519 (FIPS style) gets the P-256 hybrid instead.
+    public static func explicitKex(adding pq: [String], to current: [String], supported: Set<String>) -> String? {
+        let allowsX25519 = current.contains { $0.contains("25519") }
+        let front = (allowsX25519 ? pq : ["mlkem768nistp256-sha256"]).filter(supported.contains)
+        guard !front.isEmpty, !current.isEmpty else { return nil }
+        return "KexAlgorithms " + (front + current.filter { !front.contains($0) }).joined(separator: ",")
+    }
+
     /// True if either marker is present, so a half-deleted block is never followed by a second one.
     public static func containsBlock(_ text: String) -> Bool {
         text.components(separatedBy: "\n").contains { isBegin($0) || isEnd($0) }

@@ -125,6 +125,15 @@ public struct ProbeResult: Codable, Sendable, Identifiable, Hashable {
     public var reachedKex: Bool { kex != nil }
     public var error: String?
     public var skipped: String?
+    /// Key exchange happened, but the host key isn't in known_hosts, so it may not be the real server.
+    public var unverified: Bool?
+
+    /// What to show next to the host.
+    public var label: String {
+        if let kex { return unverified == true ? "\(kex) (host key not verified)" : kex }
+        return skipped ?? error ?? "?"
+    }
+    public var symbol: String { isPQ ? "checkmark.circle.fill" : unverified == true ? "questionmark.circle" : reachedKex ? "xmark.circle" : "minus.circle" }
 }
 
 public struct AppliedRecord: Codable, Sendable {
