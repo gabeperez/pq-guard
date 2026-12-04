@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// The proof point: macOS ships a client preference that puts classical ECDH first,
 /// so SSH skips post-quantum key exchange even though OpenSSH supports it.
@@ -89,13 +90,24 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
 
     /// Why the fix can't be made, checked during the scan so a fix is never offered and then refused.
     func planBlocker(_ ctx: RuleContext) -> String? {
+        // A full plan runs ssh -G per host (and any Match exec each time), so its answer is reused
+        // while the config and the files it includes are unchanged.
+        let text = SafeFile.read(ctx.env.sshConfig).map { String(decoding: $0, as: UTF8.self) } ?? ""
+        let key = SafeFile.sha256(Data(([ctx.env.sshConfig.path, text] + ctx.inspector.includedTexts(text)).joined(separator: "\u{0}").utf8))
+        if let hit = Self.blockerCache.withLock({ $0[key] }) { return hit.value }
+        let answer: String?
         do {
             _ = try plan(ctx)
-            return nil
+            answer = nil
         } catch {
-            return error.localizedDescription.replacingOccurrences(of: " Nothing was changed.", with: "")
+            answer = error.localizedDescription.replacingOccurrences(of: " Nothing was changed.", with: "")
         }
+        Self.blockerCache.withLock { $0 = [key: Cached(value: answer)] }
+        return answer
     }
+
+    struct Cached: Sendable { var value: String? }
+    static let blockerCache = Mutex<[String: Cached]>([:])
 
     /// Hosts with their own KexAlgorithms line, in the config and the files it includes.
     func pinnedHosts(_ ctx: RuleContext, text: String) throws -> (pinned: (hosts: [String], inMatchBlock: Bool, wildcardHostBlock: Bool), includedSetsKex: Bool) {

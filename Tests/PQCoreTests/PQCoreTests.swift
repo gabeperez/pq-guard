@@ -127,6 +127,26 @@ Host other
         #expect(box.ssh().firstKex("*") == "mlkem768x25519-sha256")
     }
 
+    @Test func undoAfterAHandEditKeepsLaterLinesTopLevel() throws {
+        let box = try Sandbox(config: "Host a\n    User x\n")
+        _ = try box.engine.apply(try box.engine.plan("ssh-kex"))
+        try (box.text + "ForwardAgent yes\n").write(to: box.config, atomically: true, encoding: .utf8)
+        _ = try box.engine.undo("ssh-kex")
+        #expect(!SSHConfigText.containsBlock(box.text))
+        let inspector = SSHInspector(env: box.engine.env)
+        #expect(inspector.effective(host: "b").values["forwardagent"] == "yes")
+    }
+
+    @Test func unnamedPinDetection() {
+        #expect(SSHConfigText.hasUnnamedKexPin("Match exec \"true\"\n    Include x.conf\n"))
+        #expect(SSHConfigText.hasUnnamedKexPin("Match host web*\n    KexAlgorithms a\n"))
+        #expect(SSHConfigText.hasUnnamedKexPin("Host web*\n    Include x.conf\n"))
+        #expect(!SSHConfigText.hasUnnamedKexPin("Match canonical host foo\n    KexAlgorithms a\n"))
+        #expect(!SSHConfigText.hasUnnamedKexPin("Match final all\n    KexAlgorithms a\n"))
+        #expect(!SSHConfigText.hasUnnamedKexPin("Match host foo,bar\n    KexAlgorithms a\n"))
+        #expect(!SSHConfigText.hasUnnamedKexPin("Host foo\n    Include x.conf\n"))
+    }
+
     @Test func aUserWideLinePlusAnUnlistablePinIsRefused() throws {
         let config = "KexAlgorithms curve25519-sha256,ecdh-sha2-nistp256\nMatch !host legacy\n    KexAlgorithms curve25519-sha256\n"
         let box = try Sandbox(config: config)

@@ -243,23 +243,32 @@ public enum SSHConfigText {
         var current: Directive?
         for d in directives(text) {
             if d.keyword == "host" || d.keyword == "match" { current = d; continue }
-            guard let block = current else { continue }
-            if d.keyword == "include", block.keyword == "host", block.args.contains(where: { !isConcreteAlias($0) }) { return true }
-            guard d.keyword == "kexalgorithms", block.keyword == "match" else { continue }
-            var i = 0
-            let args = block.args.map { $0.lowercased() }
-            while i < args.count {
-                let arg = args[i]
-                if arg == "all" { i += 1; continue }
-                var key = arg, value: String?
-                if let eq = arg.firstIndex(of: "=") { key = String(arg[..<eq]); value = String(arg[arg.index(after: eq)...]) }
-                else if i + 1 < args.count { value = args[i + 1]; i += 1 }
-                guard key == "host" || key == "originalhost", let value,
-                      value.split(separator: ",").allSatisfy({ isConcreteAlias(String($0)) }) else { return true }
-                i += 1
+            guard let block = current, d.keyword == "include" || d.keyword == "kexalgorithms" else { continue }
+            if block.keyword == "host" {
+                // An Include under a wildcard Host block applies its lines to hosts that can't be listed.
+                if d.keyword == "include", block.args.contains(where: { !isConcreteAlias($0) }) { return true }
+            } else if !matchCriteriaAreNamed(block.args) {
+                return true  // KexAlgorithms or an Include under a Match that names no concrete hosts
             }
         }
         return false
+    }
+
+    /// True if a Match line selects only concrete host / originalhost names (plus `all`, `canonical`, `final`).
+    static func matchCriteriaAreNamed(_ rawArgs: [String]) -> Bool {
+        let args = rawArgs.map { $0.lowercased() }
+        var i = 0
+        while i < args.count {
+            let arg = args[i]
+            if ["all", "canonical", "final"].contains(arg) { i += 1; continue }
+            var key = arg, value: String?
+            if let eq = arg.firstIndex(of: "=") { key = String(arg[..<eq]); value = String(arg[arg.index(after: eq)...]) }
+            else if i + 1 < args.count { value = args[i + 1]; i += 1 }
+            guard key == "host" || key == "originalhost", let value,
+                  value.split(separator: ",").allSatisfy({ isConcreteAlias(String($0)) }) else { return false }
+            i += 1
+        }
+        return true
     }
 
     public static func makeBlock(directive: String, exemptHosts: [String], date: String) -> [String] {
@@ -279,7 +288,6 @@ public enum SSHConfigText {
         ]
     }
 
-    /// Puts the block at the very top, above every Host, Match and Include line.
     /// The file's own line ending, so added lines match it: CRLF when most lines use it.
     static func lineEnding(of text: String) -> String {
         let lines = text.components(separatedBy: "\n").dropLast()
@@ -287,6 +295,7 @@ public enum SSHConfigText {
         return lines.filter { $0.hasSuffix("\r") }.count * 2 > lines.count ? "\r\n" : "\n"
     }
 
+    /// Puts the block at the very top, above every Host, Match and Include line.
     public static func insert(block: [String], into text: String) -> String {
         let eol = lineEnding(of: text)
         let blockText = block.joined(separator: eol)
@@ -308,7 +317,16 @@ public enum SSHConfigText {
               let start = lines.firstIndex(where: isBegin),
               let end = lines[start...].firstIndex(where: isEnd)
         else { return nil }
-        lines.removeSubrange(start...end)
+        // An end block put `Match all` above anything added after it. Keep that line so later
+        // lines stay top-level instead of joining the user's last Host block.
+        let endStyle = lines[(start + 1)..<end].first { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("#") }?
+            .trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "match all"
+        let next = lines[(end + 1)...].lazy.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty && !$0.hasPrefix("#") }
+        let keyword = next.flatMap { directives($0).first?.keyword }
+        let directivesFollow = keyword != nil && keyword != "host" && keyword != "match"
+        let eol = lines[start].hasSuffix("\r") ? "\r" : ""
+        lines.replaceSubrange(start...end, with: endStyle && directivesFollow ? ["Match all" + eol] : [])
         return lines.joined(separator: "\n")
     }
 

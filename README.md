@@ -33,7 +33,8 @@ Example: macOS's SSH offers classical ECDH first (`/etc/ssh/crypto.conf`), thoug
 `mlkem768x25519-sha256`. Quantum Guard adds one line at the end of `~/.ssh/config`:
 
 ```
-KexAlgorithms ^mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com
+Match all
+    KexAlgorithms ^mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com
 ```
 
 ## Build and run
