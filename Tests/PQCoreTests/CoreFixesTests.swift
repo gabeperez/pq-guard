@@ -121,7 +121,9 @@ import Testing
     }
 
     @Test func hostLinesWithEscapesAreNotRewritten() {
-        #expect(SSHConfigText.removeAliases(["b"], from: "Host a\\ b c\n").unsafeLine != nil)
+        #expect(SSHConfigText.removeAliases(["b"], from: "Host a\\ b c\n").removed.isEmpty)  // "a b" is one name, like ssh reads it
+        #expect(SSHConfigText.removeAliases(["c"], from: "Host a\\ b c\n").unsafeLine != nil)
+        #expect(SSHConfigText.removeAliases(["old"], from: "Host 'old'\n  User u\n").removed == ["old"])
         #expect(SSHConfigText.removeAliases(["c"], from: "Host \"#keep\" c\n").unsafeLine != nil)
         #expect(SSHConfigText.removeAliases(["c"], from: "Host keep c\n").text == "Host keep\n")
     }
@@ -210,8 +212,15 @@ import Testing
     @Test func aHostThatWouldLoseAnAlgorithmIsCaught() {
         let before = ["*": ["a", "b"], "legacy": ["dh-sha1"]]
         let after = ["*": ["pq", "a", "b"], "legacy": ["pq", "a", "b"]]
-        #expect(SSHKexRule.losing(before: before, after: after) == ["legacy"])
-        #expect(SSHKexRule.losing(before: before, after: ["*": ["pq", "a", "b"], "legacy": ["dh-sha1"]]).isEmpty)
+        #expect(SSHKexRule.changed(pq: ["pq"], before: before, after: after) == ["legacy"])
+        #expect(SSHKexRule.changed(pq: ["pq"], before: before, after: ["*": ["pq", "a", "b"], "legacy": ["dh-sha1"]]).isEmpty)
+        // Gaining a classical method is a change too (a restricted host widened).
+        #expect(SSHKexRule.changed(pq: ["pq"], before: ["r": ["a"]], after: ["r": ["pq", "a", "b"]]) == ["r"])
+    }
+
+    @Test func tokenizerMatchesOpenSSH() {
+        #expect(SSHConfigText.tokenize("Host 'old' \"a b\" c\\ d e#f #g") == ["Host", "old", "a b", "c d", "e#f"])
+        #expect(SSHConfigText.matchHostNames("Match host a,b,!c,*.d originalhost=e user x\n") == ["a", "b", "e"])
     }
 
     @Test func blockExemptionsAreReadBack() {

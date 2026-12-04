@@ -150,11 +150,11 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
         let beforeByHost = kexByHost(ctx, hosts: hosts, config: nil)
         var block = SSHConfigText.makeBlock(directive: directive, exemptHosts: exempt, date: Dates.day())
         for attempt in 0..<2 {
-            let lost = hostsLosingAlgorithms(ctx, hosts: hosts, before: beforeByHost, candidateText: SSHConfigText.insert(block: block, into: text))
+            let lost = hostsChangedBeyondPQ(ctx, hosts: hosts, before: beforeByHost, candidateText: SSHConfigText.insert(block: block, into: text))
             if lost.isEmpty { break }
             let fixable = lost.filter { $0 != "*" && SSHConfigText.isPlainHostPattern($0) && !exempt.contains($0) }
             guard attempt == 0, fixable.count == lost.count else {
-                throw PQError.notApplicable("The change would remove a key exchange method \(lost.count) host(s) use now. Nothing was changed.")
+                throw PQError.notApplicable("The change would alter the key exchange methods of \(lost.count) host(s) beyond adding post-quantum. Nothing was changed.")
             }
             exempt += fixable
             block = SSHConfigText.makeBlock(directive: directive, exemptHosts: exempt, date: Dates.day())
@@ -213,16 +213,20 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
     }
 
     /// Hosts that would lose an algorithm they have now, checked on a temporary copy.
-    func hostsLosingAlgorithms(_ ctx: RuleContext, hosts: [String], before: [String: [String]], candidateText: String) -> [String] {
+    func hostsChangedBeyondPQ(_ ctx: RuleContext, hosts: [String], before: [String: [String]], candidateText: String) -> [String] {
         try? ctx.env.ensureDirectories()
         let url = ctx.env.tmpDir.appendingPathComponent("candidate-\(UUID().uuidString.prefix(8)).conf")
         guard FileManager.default.createFile(atPath: url.path, contents: Data(candidateText.utf8), attributes: [.posixPermissions: 0o600]) else { return hosts }
         defer { try? FileManager.default.removeItem(at: url) }
-        return Self.losing(before: before, after: kexByHost(ctx, hosts: hosts, config: url))
+        return Self.changed(pq: pqSet, before: before, after: kexByHost(ctx, hosts: hosts, config: url))
     }
 
-    static func losing(before: [String: [String]], after: [String: [String]]) -> [String] {
-        before.keys.sorted().filter { host in !Set(before[host] ?? []).isSubset(of: Set(after[host] ?? [])) }
+    /// Hosts that would lose an algorithm, or gain one other than post-quantum.
+    static func changed(pq: Set<String>, before: [String: [String]], after: [String: [String]]) -> [String] {
+        before.keys.sorted().filter { host in
+            let old = Set(before[host] ?? []), new = Set(after[host] ?? [])
+            return !old.isSubset(of: new) || !new.subtracting(old).isSubset(of: pq)
+        }
     }
 
     /// What ssh would use for `*` with the line added, checked on a temporary copy.
@@ -261,9 +265,9 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
             if !allowed.isEmpty, let extra = eff.kex.first(where: { !allowed.contains($0) }) {
                 throw PQError.validationFailed("The change would also allow \(extra), which your settings don't allow now.")
             }
-            let lost = Self.losing(before: before, after: self.kexByHost(ctx, hosts: hosts, config: candidate))
+            let lost = Self.changed(pq: pq, before: before, after: self.kexByHost(ctx, hosts: hosts, config: candidate))
             guard lost.isEmpty else {
-                throw PQError.validationFailed("The change would remove a key exchange method \(lost.count) host(s) use now.")
+                throw PQError.validationFailed("The change would alter the key exchange methods of \(lost.count) host(s) beyond adding post-quantum.")
             }
         }
         return AppliedRecord(

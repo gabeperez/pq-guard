@@ -36,20 +36,50 @@ public enum SSHConfigText {
     static func tokenize(_ s: String) -> [String] {
         var tokens: [String] = []
         var current = ""
-        var inQuotes = false
+        // Follows OpenSSH's argv_split: ' and " quote, backslash escapes quotes, backslash and
+        // (outside quotes) space, and # starts a comment only at the start of a token.
+        var quote: Character?
         var hasToken = false
-        for c in s {
-            if c == "\"" { inQuotes.toggle(); hasToken = true; continue }
-            if isSpace(c) && !inQuotes {
+        let chars = Array(s)
+        var i = 0
+        while i < chars.count {
+            let c = chars[i]
+            defer { i += 1 }
+            if c == "\\", i + 1 < chars.count,
+               chars[i + 1] == "'" || chars[i + 1] == "\"" || chars[i + 1] == "\\" || (quote == nil && chars[i + 1] == " ") {
+                i += 1; current.append(chars[i]); hasToken = true; continue
+            }
+            if quote == nil && isSpace(c) {
                 if hasToken { tokens.append(current); current = ""; hasToken = false }
                 continue
             }
-            if c == "#" && !inQuotes && !hasToken { break }  // trailing comment
+            if quote == nil && c == "#" && !hasToken { break }
+            if quote == nil && (c == "\"" || c == "'") { quote = c; hasToken = true; continue }
+            if let q = quote, c == q { quote = nil; continue }
             current.append(c)
             hasToken = true
         }
         if hasToken { tokens.append(current) }
         return tokens
+    }
+
+    /// Concrete names in `Match host` / `Match originalhost` criteria (not negated, no wildcards).
+    public static func matchHostNames(_ text: String) -> [String] {
+        var out: [String] = []
+        for d in directives(text) where d.keyword == "match" {
+            var i = 0
+            while i < d.args.count {
+                var key = d.args[i].lowercased(), value: String?
+                if let eq = key.firstIndex(of: "=") {
+                    value = String(d.args[i][d.args[i].index(after: eq)...]); key = String(key[..<eq])
+                } else if i + 1 < d.args.count { value = d.args[i + 1]; i += 1 }
+                if key == "host" || key == "originalhost", let value {
+                    for name in value.split(separator: ",").map(String.init) where isConcreteAlias(name) && !out.contains(name) { out.append(name) }
+                }
+                i += 1
+            }
+        }
+        return out
     }
 
     static func isConcreteAlias(_ token: String) -> Bool {

@@ -35,8 +35,13 @@ public struct SSHInspector: Sendable {
     }
 
     /// `ssh -G host`: the fully resolved client config, without connecting.
+    /// "*" means "any host": a name no ordinary pattern matches, so `Host ?` or `Host * !web` blocks
+    /// don't stand in for the default the way the literal name "*" would.
+    public static let anyHost = "pq-guard-any-host.invalid"
+
     public func effective(host: String, config: URL? = nil) -> Effective {
-        withConfigArgs(config) { extra in
+        let host = host == "*" ? Self.anyHost : host
+        return withConfigArgs(config) { extra in
             // `--` so a host name can never be read as an option (e.g. "-oProxyCommand=…").
             let r = Shell.run(env.sshBinary, extra + ["-G", "--", host], timeout: 15)
             var values: [String: String] = [:]
@@ -59,7 +64,7 @@ public struct SSHInspector: Sendable {
     /// Hosts worth checking: "*" plus every concrete alias in the user config and the files it includes.
     public func aliases(configText: String) -> [String] {
         var out = ["*"]
-        for alias in SSHConfigText.hostAliases(configText) + includedAliases(configText)
+        for alias in SSHConfigText.hostAliases(configText) + includedAliases(configText) + SSHConfigText.matchHostNames(configText)
             where !out.contains(alias) && !alias.hasPrefix("-") { out.append(alias) }
         return out
     }
