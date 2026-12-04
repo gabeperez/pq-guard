@@ -129,7 +129,8 @@ enum LoginShell {
     /// The executable the shell would run (aliases and functions ignored). A marker separates the
     /// answer from anything the startup files print.
     static func which(_ command: String, shell: String) -> String? {
-        let lookup = (shell as NSString).lastPathComponent == "bash" ? "type -P \(command)" : "whence -p \(command)"
+        let name = (shell as NSString).lastPathComponent
+        let lookup = name == "bash" ? "type -P \(command)" : ["zsh", "ksh"].contains(name) ? "whence -p \(command)" : "command -v \(command)"
         let r = Shell.run(shell, ["-l", "-i", "-c", "printf 'QG-WHICH:%s\\n' \"$(\(lookup))\""], timeout: 20)
         let answer = r.stdout.lineList.last { $0.hasPrefix("QG-WHICH:") }.map { String($0.dropFirst("QG-WHICH:".count)) }
         return answer.flatMap { $0.hasPrefix("/") ? $0 : nil }

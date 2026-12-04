@@ -70,6 +70,7 @@ public enum SSHConfigText {
             var i = 0
             while i < d.args.count {
                 var key = d.args[i].lowercased(), value: String?
+                if ["all", "canonical", "final", "!canonical", "!final"].contains(key) { i += 1; continue }  // take no value
                 if let eq = key.firstIndex(of: "=") {
                     value = String(d.args[i][d.args[i].index(after: eq)...]); key = String(key[..<eq])
                 } else if i + 1 < d.args.count { value = d.args[i + 1]; i += 1 }
@@ -78,6 +79,33 @@ public enum SSHConfigText {
                 }
                 i += 1
             }
+        }
+        return out
+    }
+
+    /// Wildcard Host patterns whose block sets HostName to one of `names` (literal, no % tokens).
+    /// A host typed as `web2` reaches `Match host 10.0.0.5` through `Host web*` + `HostName 10.0.0.5`.
+    public static func wildcardPatternsReaching(_ names: Set<String>, in text: String) -> [String] {
+        var out: [String] = []
+        var current: Directive?
+        for d in directives(text) {
+            if d.keyword == "host" || d.keyword == "match" { current = d; continue }
+            guard d.keyword == "hostname", let block = current, block.keyword == "host",
+                  let target = d.args.first, names.contains(target.lowercased()) else { continue }
+            for p in block.args where !p.hasPrefix("!") && !isConcreteAlias(p) && p != "*" && !out.contains(p) { out.append(p) }
+        }
+        return out
+    }
+
+    /// Names in `Match host`/`originalhost` criteria of Match blocks that set KexAlgorithms.
+    public static func matchPinnedNames(_ text: String) -> [String] {
+        var out: [String] = []
+        var current: Directive?
+        for d in directives(text) {
+            if d.keyword == "host" || d.keyword == "match" { current = d; continue }
+            guard d.keyword == "kexalgorithms", let block = current, block.keyword == "match" else { continue }
+            let line = "Match " + block.args.joined(separator: " ")
+            for n in matchHostNames(line) where !out.contains(n) { out.append(n) }
         }
         return out
     }
@@ -151,7 +179,7 @@ public enum SSHConfigText {
         for line in text.components(separatedBy: "\n") {
             if isBegin(line) { inside = true; continue }
             if isEnd(line) { break }
-            let t = line.trimmingCharacters(in: .whitespaces)
+            let t = line.trimmingCharacters(in: .whitespacesAndNewlines)
             if inside, t.hasPrefix("Match originalhost ") {
                 return t.dropFirst("Match originalhost ".count).split(separator: ",").filter { $0.hasPrefix("!") }.map { String($0.dropFirst()) }
             }

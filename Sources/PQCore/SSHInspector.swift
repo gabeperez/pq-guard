@@ -35,12 +35,22 @@ public struct SSHInspector: Sendable {
     }
 
     /// `ssh -G host`: the fully resolved client config, without connecting.
-    /// "*" means "any host": a name no ordinary pattern matches, so `Host ?` or `Host * !web` blocks
-    /// don't stand in for the default the way the literal name "*" would.
-    public static let anyHost = "pq-guard-any-host.invalid"
+    /// "*" means "any host": a name that none of the config's Host patterns match (other than `*`
+    /// itself), so `Host ?`, `Host *.*` or `Host * !web` blocks don't stand in for the default.
+    static let anyHostCandidates = ["pq-guard-any-host.invalid", "pqguardanyhost", "zq9-unmatched-7x", "q.z9.unmatched.qg", "_qg_"]
+
+    public func anyHost() -> String {
+        let text = SafeFile.read(env.sshConfig).map { String(decoding: $0, as: UTF8.self) } ?? ""
+        let patterns = ([text] + includedTexts(text)).flatMap { t in
+            SSHConfigText.directives(t).filter { $0.keyword == "host" }.flatMap(\.args)
+        }.map { $0.hasPrefix("!") ? String($0.dropFirst()) : $0 }.filter { $0 != "*" }
+        return Self.anyHostCandidates.first { name in
+            !patterns.contains { fnmatch($0.lowercased(), name, 0) == 0 }
+        } ?? Self.anyHostCandidates[0]
+    }
 
     public func effective(host: String, config: URL? = nil) -> Effective {
-        let host = host == "*" ? Self.anyHost : host
+        let host = host == "*" ? anyHost() : host
         return withConfigArgs(config) { extra in
             // `--` so a host name can never be read as an option (e.g. "-oProxyCommand=…").
             let r = Shell.run(env.sshBinary, extra + ["-G", "--", host], timeout: 15)
@@ -103,7 +113,7 @@ public struct SSHInspector: Sendable {
             texts.append(system)
             texts += includedTexts(system, base: (env.systemSSHConfig as NSString).deletingLastPathComponent, depth: 0, seen: &seen)
         }
-        return texts.flatMap(SSHConfigText.hostAliases)
+        return texts.flatMap { SSHConfigText.hostAliases($0) + SSHConfigText.matchHostNames($0) }
     }
 
     func glob(_ pattern: String) -> [String] {

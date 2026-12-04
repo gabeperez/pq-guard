@@ -90,9 +90,7 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
     /// Why the fix can't be made, checked during the scan so a fix is never offered and then refused.
     func planBlocker(_ ctx: RuleContext) -> String? {
         do {
-            try SafeFile.checkReplaceable(ctx.env.sshConfig)
-            let text = try SafeFile.editableText(SafeFile.read(ctx.env.sshConfig), name: "~/.ssh/config")
-            _ = try pinnedHosts(ctx, text: text)
+            _ = try plan(ctx)
             return nil
         } catch {
             return error.localizedDescription.replacingOccurrences(of: " Nothing was changed.", with: "")
@@ -109,6 +107,14 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
             for host in more.hosts where !pinned.hosts.contains(host) { pinned.hosts.append(host) }
             pinned.inMatchBlock = pinned.inMatchBlock || more.inMatchBlock
             pinned.wildcardHostBlock = pinned.wildcardHostBlock || more.wildcardHostBlock
+        }
+        // Names reaching a pinned `Match host` through a wildcard Host block's HostName keep it too.
+        let texts = [text] + ctx.inspector.includedTexts(text)
+        let matchPinned = Set(texts.flatMap(SSHConfigText.matchPinnedNames).map { $0.lowercased() })
+        if !matchPinned.isEmpty {
+            for p in texts.flatMap({ SSHConfigText.wildcardPatternsReaching(matchPinned, in: $0) }) where !pinned.hosts.contains(p) {
+                pinned.hosts.append(p)
+            }
         }
         let unusual = pinned.hosts.filter { !SSHConfigText.isPlainHostPattern($0) }
         guard unusual.isEmpty else {
@@ -204,11 +210,17 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
 
     /// Each host's effective KexAlgorithms, from `ssh -G`.
     func kexByHost(_ ctx: RuleContext, hosts: [String], config: URL?) -> [String: [String]] {
-        var out: [String: [String]] = [:]
-        for host in hosts {
-            let eff = ctx.inspector.effective(host: host, config: config)
-            if eff.ok { out[host] = eff.kex }
+        // Concurrent: a config with Match exec runs that command on every ssh -G.
+        let results = UnsafeMutableBufferPointer<[String]?>.allocate(capacity: hosts.count)
+        results.initialize(repeating: nil)
+        defer { results.deallocate() }
+        let inspector = ctx.inspector
+        DispatchQueue.concurrentPerform(iterations: hosts.count) { i in
+            let eff = inspector.effective(host: hosts[i], config: config)
+            if eff.ok { results[i] = eff.kex }
         }
+        var out: [String: [String]] = [:]
+        for (i, host) in hosts.enumerated() { if let k = results[i] { out[host] = k } }
         return out
     }
 

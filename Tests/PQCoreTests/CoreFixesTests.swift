@@ -223,6 +223,15 @@ import Testing
         #expect(SSHConfigText.matchHostNames("Match host a,b,!c,*.d originalhost=e user x\n") == ["a", "b", "e"])
     }
 
+    @Test func matchCriteriaWithoutValuesAndWildcardHostNames() {
+        #expect(SSHConfigText.matchHostNames("Match canonical host foo\nMatch final originalhost bar\n") == ["foo", "bar"])
+        let text = "Host web*\n  HostName 10.0.0.5\nMatch host 10.0.0.5\n  KexAlgorithms curve25519-sha256\n"
+        #expect(SSHConfigText.matchPinnedNames(text) == ["10.0.0.5"])
+        #expect(SSHConfigText.wildcardPatternsReaching(["10.0.0.5"], in: text) == ["web*"])
+        let crlf = SSHConfigText.makeBlock(directive: "KexAlgorithms ^a", exemptHosts: ["a", "b"], date: "d").joined(separator: "\r\n")
+        #expect(SSHConfigText.blockExemptions(crlf + "\r\n") == ["a", "b"])
+    }
+
     @Test func blockExemptionsAreReadBack() {
         let block = SSHConfigText.makeBlock(directive: "KexAlgorithms ^a", exemptHosts: ["legacy", "*.corp"], date: "d")
         #expect(SSHConfigText.blockExemptions(block.joined(separator: "\n") + "\nHost x\n") == ["legacy", "*.corp"])
