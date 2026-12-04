@@ -2,7 +2,8 @@ name: macOS 15 smoke test
 
 on:
   push:
-    branches: [macos15]
+    branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
