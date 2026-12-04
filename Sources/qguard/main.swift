@@ -18,7 +18,7 @@ Usage:
 
 Options:
   --config PATH     Use this ssh config instead of ~/.ssh/config (test on a copy)
-  --state-dir PATH  Keep state and backups here instead of ~/Library/Application Support/Quantum Guard
+  --state-dir PATH  Keep state and backups here instead of ~/Library/Application Support/PQ Guard
 
 Rules: ssh-kex, curl-path, git-https, remote-login, apple-tls, browsers
 """

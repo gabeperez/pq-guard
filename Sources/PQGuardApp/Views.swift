@@ -671,7 +671,7 @@ struct SettingsView: View {
                 }
                 if let removed = model.removedHosts {
                     LabeledContent("Removed from SSH config: \(removed)") {
-                        Button("Restore") { model.restoreRemovedHosts() }
+                        Button("Restore") { model.restoreRemovedHosts() }.disabled(model.changing)
                     }
                 }
             }

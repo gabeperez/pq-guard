@@ -14,7 +14,9 @@ public struct SSHInspector: Sendable {
         if config.standardizedFileURL.path == env.defaultSSHConfig.standardizedFileURL.path {
             return body([])
         }
-        guard !config.path.contains(where: { $0 == "\"" || $0.isNewline }) else {
+        // ssh treats Include as a glob and silently skips one that matches nothing, so a path with
+        // glob characters could make ssh check only the system config.
+        guard !config.path.contains(where: { "\"*?[\\".contains($0) || $0.isNewline }) else {
             return body(["-F", "/nonexistent/quantum-guard-refused-path"])  // ssh fails, so nothing is trusted
         }
         try? env.ensureDirectories()

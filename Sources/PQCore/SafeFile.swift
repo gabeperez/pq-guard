@@ -36,10 +36,38 @@ public enum SafeFile {
     /// writing back would silently replace them (e.g. a Latin-1 comment) with U+FFFD.
     public static func editableText(_ data: Data?, name: String) throws -> String {
         guard let data else { return "" }
+        if data.starts(with: [0xEF, 0xBB, 0xBF]) {
+            throw PQError.notApplicable("\(name) starts with a byte-order mark, so Quantum Guard won't edit it. Nothing was changed.")
+        }
         guard let text = String(data: data, encoding: .utf8) else {
             throw PQError.notApplicable("\(name) contains text that isn't UTF-8, so Quantum Guard won't edit it. Nothing was changed.")
         }
         return text
+    }
+
+    /// Refuses files Quantum Guard can't safely replace: one that exists but can't be read (it would
+    /// look missing and be overwritten without a backup), a read-only file, a file with several hard
+    /// links (the rename would split them), and a symlink whose target folder doesn't exist.
+    public static func checkReplaceable(_ url: URL) throws {
+        let fm = FileManager.default
+        let target = try resolveTarget(url)
+        var isLink = false
+        if let type = (try? fm.attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType { isLink = type == .typeSymbolicLink }
+        guard let attrs = try? fm.attributesOfItem(atPath: target.path) else {
+            if isLink && !fm.fileExists(atPath: target.deletingLastPathComponent().path) {
+                throw PQError.notApplicable("\(url.path) links to a folder that doesn't exist. Nothing was changed.")
+            }
+            return  // missing: creating it is fine
+        }
+        guard fm.isReadableFile(atPath: target.path) else {
+            throw PQError.notApplicable("\(target.path) exists but can't be read. Nothing was changed.")
+        }
+        guard fm.isWritableFile(atPath: target.path) else {
+            throw PQError.notApplicable("\(target.path) is read-only. Nothing was changed.")
+        }
+        if let links = attrs[.referenceCount] as? NSNumber, links.intValue > 1 {
+            throw PQError.notApplicable("\(target.path) has other hard links, which an edit would split. Nothing was changed.")
+        }
     }
 
     public static func read(_ url: URL) -> Data? {
@@ -57,12 +85,42 @@ public enum SafeFile {
             byLabel[String(name[..<r.lowerBound]), default: []].append(name)
         }
         for (_, files) in byLabel {
-            for name in files.sorted(by: >).dropFirst(keep) {
+            func modified(_ name: String) -> Date {
+                ((try? FileManager.default.attributesOfItem(atPath: dir.appendingPathComponent(name).path))?[.modificationDate] as? Date) ?? .distantPast
+            }
+            for name in files.sorted(by: { (modified($0), $0) > (modified($1), $1) }).dropFirst(keep) {
                 let url = dir.appendingPathComponent(name)
                 guard !protecting.contains(url.standardizedFileURL.path) else { continue }
                 try? FileManager.default.removeItem(at: url)
             }
         }
+    }
+
+    /// An Undo record comes from state.json, so before restoring, check that its target is a file
+    /// this fix edits and its backup is one Quantum Guard made. Otherwise a crafted record could
+    /// make Undo overwrite any file with any content.
+    public static func checkUndoPaths(_ record: AppliedRecord, env: PQEnvironment, target allowed: (URL) -> Bool) throws {
+        let target = URL(fileURLWithPath: record.targetPath).resolvingSymlinksInPath()
+        guard allowed(target) else { throw PQError.notApplicable("The Undo record points at an unexpected file. Nothing was changed.") }
+        if let backup = record.backupPath {
+            let dir = env.backupDir.resolvingSymlinksInPath().path + "/"
+            guard URL(fileURLWithPath: backup).resolvingSymlinksInPath().path.hasPrefix(dir) else {
+                throw PQError.notApplicable("The Undo record points at a backup outside Quantum Guard's folder. Nothing was changed.")
+            }
+        }
+    }
+
+    /// The user's SSH config, or the file it links to.
+    public static func isSSHConfig(_ url: URL, env: PQEnvironment) -> Bool {
+        let resolved = url.resolvingSymlinksInPath().path
+        return resolved == env.sshConfig.resolvingSymlinksInPath().path
+    }
+
+    /// One of these files in the user's home folder (paths relative to home), or the file it links to,
+    /// so dotfiles kept as symlinks into a dotfiles repo still work.
+    public static func isHomeDotfile(_ url: URL, env: PQEnvironment, names: [String]) -> Bool {
+        let target = url.resolvingSymlinksInPath().path
+        return names.contains { env.home.appendingPathComponent($0).resolvingSymlinksInPath().path == target }
     }
 
     public static func backup(_ data: Data, label: String, into dir: URL) throws -> URL {
@@ -99,6 +157,7 @@ public enum SafeFile {
         validate: ((URL) throws -> Void)? = nil
     ) throws -> Outcome {
         let fm = FileManager.default
+        try checkReplaceable(url)
         let target = try resolveTarget(url)
         let current = fm.contents(atPath: target.path)
         let currentSHA = current.map(sha256)

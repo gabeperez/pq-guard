@@ -144,9 +144,13 @@ public final class CurlRule: PQRule, @unchecked Sendable {
 
     public func undo(_ ctx: RuleContext) throws -> UndoReport {
         guard let record = ctx.state.record(spec.id) else { throw PQError.notApplied(spec.title) }
-        let shell = record.extra["shell"] ?? "/bin/zsh"
+        // Only the system shells: the record comes from state.json and must not pick the program.
+        let shell = (record.extra["shell"] ?? "").hasSuffix("bash") ? "/bin/bash" : "/bin/zsh"
         let label = URL(fileURLWithPath: record.targetPath).lastPathComponent.trimmingCharacters(in: CharacterSet(charactersIn: "."))
-        return try BlockFile.undo(record, ctx: ctx, label: label) { candidate in
+        return try BlockFile.undo(record, ctx: ctx, label: label, allowedTarget: {
+            SafeFile.isHomeDotfile($0, env: ctx.env, names: [".zshrc", ".zprofile", ".zlogin", ".bash_profile", ".bash_login", ".profile", ".bashrc"])
+                || LoginShell.profile(for: record.extra["shell"] ?? "", home: ctx.env.home)?.url.resolvingSymlinksInPath().path == $0.path
+        }) { candidate in
             let r = Shell.run(shell, ["-n", candidate.path], timeout: 20)
             guard r.ok else { throw PQError.validationFailed("\(shell) -n reported: \(r.stderr)") }
         }

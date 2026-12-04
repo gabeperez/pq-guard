@@ -82,6 +82,7 @@ public final class Engine: @unchecked Sendable {
 
         let record = try rule.apply(plan, context())
         state.setRecord(record, for: rule.spec.id)
+        state.setCached("applied-once|\(rule.spec.id)", "1")
         SafeFile.pruneBackups(in: env.backupDir, protecting: state.referencedBackups())
         var report = ApplyReport(ruleId: rule.spec.id, message: "Applied.", backupPath: record.backupPath, before: before)
 
@@ -118,9 +119,15 @@ public final class Engine: @unchecked Sendable {
 
     // MARK: Removing SSH hosts the user no longer uses
 
+    /// True once a fix has been applied by the app or the CLI, even if it was undone since.
+    public func wasEverApplied(_ id: String) -> Bool {
+        state.cached("applied-once|\(id)", maxAge: .greatestFiniteMagnitude) != nil
+    }
+
     public static let hostRemovalId = "ssh-host-removal"
 
     public func planHostRemoval(_ aliases: [String]) throws -> FixPlan {
+        try SafeFile.checkReplaceable(env.sshConfig)
         guard let data = SafeFile.read(env.sshConfig) else { throw PQError.notApplicable("~/.ssh/config doesn't exist.") }
         let text = try SafeFile.editableText(data, name: "~/.ssh/config")
         let removal = SSHConfigText.removeAliases(Set(aliases), from: text)
@@ -184,6 +191,7 @@ public final class Engine: @unchecked Sendable {
     /// Puts the pre-removal file back, but only if nothing changed since; otherwise points to the backup.
     public func undoHostRemoval() throws -> UndoReport {
         guard let record = state.record(Self.hostRemovalId) else { throw PQError.notApplied("removed hosts") }
+        try SafeFile.checkUndoPaths(record, env: env) { SafeFile.isSSHConfig($0, env: env) }
         let url = URL(fileURLWithPath: record.targetPath)
         let current = FileManager.default.contents(atPath: url.path).map(SafeFile.sha256)
         guard current == record.writtenSHA256, let backup = record.backupPath, let original = FileManager.default.contents(atPath: backup) else {

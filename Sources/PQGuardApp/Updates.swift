@@ -37,6 +37,10 @@ final class Updates: ObservableObject {
 
     func start() {
         guard !started else { return }
+        // Sparkle reads its settings from UserDefaults, which includes `-SUxxx value` launch
+        // arguments (silent installs, another feed). If any are present, skip updates this run.
+        let args = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+        guard !args.keys.contains(where: { $0.hasPrefix("SU") }) else { return }
         controller.startUpdater()
         started = true
         updater.publisher(for: \.canCheckForUpdates)

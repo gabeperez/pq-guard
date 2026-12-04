@@ -54,8 +54,10 @@ enum BlockFile {
         _ record: AppliedRecord,
         ctx: RuleContext,
         label: String,
+        allowedTarget: (URL) -> Bool,
         validate: ((URL) throws -> Void)? = nil
     ) throws -> UndoReport {
+        try SafeFile.checkUndoPaths(record, env: ctx.env, target: allowedTarget)
         let url = URL(fileURLWithPath: record.targetPath)
         let current = FileManager.default.contents(atPath: url.path)
         let currentSHA = current.map(SafeFile.sha256)

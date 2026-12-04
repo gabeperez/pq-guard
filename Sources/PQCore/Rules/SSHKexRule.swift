@@ -79,6 +79,7 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
     }
 
     public func plan(_ ctx: RuleContext) throws -> FixPlan {
+        try SafeFile.checkReplaceable(ctx.env.sshConfig)
         let (_, sha) = readConfig(ctx.env)
         let text = try SafeFile.editableText(SafeFile.read(ctx.env.sshConfig), name: "~/.ssh/config")
         if SSHConfigText.containsBlock(text) {
@@ -86,7 +87,9 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
         }
         // Hosts pinned in included files count too: the line at the top would override them as well.
         var pinned = SSHConfigText.pinnedKexHosts(text)
+        var includedSetsKex = false
         for included in ctx.inspector.includedTexts(text) {
+            if SSHConfigText.topLevelKex(included) != nil { includedSetsKex = true }
             let more = SSHConfigText.pinnedKexHosts(included)
             for host in more.hosts where !pinned.hosts.contains(host) { pinned.hosts.append(host) }
             pinned.inMatchBlock = pinned.inMatchBlock || more.inMatchBlock
@@ -114,6 +117,9 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
         }
         if pinned.wildcardHostBlock {
             warnings.append("A Host * block in your config sets KexAlgorithms. Quantum Guard's line comes first and overrides it.")
+        }
+        if includedSetsKex {
+            warnings.append("An included file sets KexAlgorithms. Quantum Guard's line comes first, so it replaces that setting.")
         }
         if pinned.inMatchBlock {
             warnings.append("A Match block in your config sets KexAlgorithms. Quantum Guard's line overrides it.")
@@ -163,7 +169,8 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
     public func undo(_ ctx: RuleContext) throws -> UndoReport {
         guard let record = ctx.state.record(spec.id) else { throw PQError.notApplied(spec.title) }
         let inspector = ctx.inspector
-        return try BlockFile.undo(record, ctx: ctx, label: "ssh-config") { candidate in
+        return try BlockFile.undo(record, ctx: ctx, label: "ssh-config",
+                                 allowedTarget: { SafeFile.isSSHConfig($0, env: ctx.env) }) { candidate in
             let eff = inspector.effective(host: "*", config: candidate)
             guard eff.ok else { throw PQError.validationFailed(eff.error) }
         }

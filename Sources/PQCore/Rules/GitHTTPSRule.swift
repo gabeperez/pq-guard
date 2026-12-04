@@ -306,6 +306,7 @@ public final class GitHTTPSRule: PQRule, @unchecked Sendable {
 
     public func undo(_ ctx: RuleContext) throws -> UndoReport {
         guard let record = ctx.state.record(spec.id) else { throw PQError.notApplied(spec.title) }
+        try SafeFile.checkUndoPaths(record, env: ctx.env) { SafeFile.isHomeDotfile($0, env: ctx.env, names: [".gitconfig", ".config/git/config"]) }
         let url = URL(fileURLWithPath: record.targetPath)
         let current = FileManager.default.contents(atPath: url.path)
         if current.map(SafeFile.sha256) == record.writtenSHA256 {

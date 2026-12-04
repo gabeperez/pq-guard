@@ -36,7 +36,7 @@ final class AppModel: ObservableObject {
     @Published var launchAtLogin: Bool = SMAppService.mainApp.status == .enabled
 
     /// Sandboxed runs use their own settings domain, so test runs never share real preferences.
-    private let defaults: UserDefaults
+    private let defaults: PersistentDefaults
     private var watcher: FileWatcher?
     private var debounce: DispatchWorkItem?
     private var timer: Timer?
@@ -63,9 +63,9 @@ final class AppModel: ObservableObject {
         sandboxed = arg("--ssh-config") != nil
         if sandboxed {
             UserDefaults.standard.removePersistentDomain(forName: "com.gabeperez.pqguard.sandbox")
-            defaults = UserDefaults(suiteName: "com.gabeperez.pqguard.sandbox")!
+            defaults = PersistentDefaults(UserDefaults(suiteName: "com.gabeperez.pqguard.sandbox")!, domain: "com.gabeperez.pqguard.sandbox")
         } else {
-            defaults = .standard
+            defaults = PersistentDefaults(.standard, domain: Bundle.main.bundleIdentifier ?? "com.gabeperez.pqguard")
         }
         hiddenHosts = defaults.stringArray(forKey: "hiddenHosts") ?? []
         engine = Engine(env: .current(sshConfig: arg("--ssh-config").map { URL(fileURLWithPath: $0) },
@@ -130,6 +130,9 @@ final class AppModel: ObservableObject {
     var removedHosts: String? { engine.removedHosts }
 
     func restoreRemovedHosts() {
+        guard !changing else { return }
+        changing = true
+        defer { changing = false }
         do {
             message = try engine.undoHostRemoval().message
         } catch {
@@ -362,7 +365,8 @@ final class AppModel: ObservableObject {
         // Never before onboarding is finished: the user hasn't seen or approved anything yet.
         guard autoApply, !applying, !changing, defaults.bool(forKey: "didOnboard"), !sandboxed,
               let ssh = checks.first(where: { $0.id == "ssh-kex" }),
-              ssh.fix == .available, !ssh.canUndo, !isAutoApplySuppressed("ssh-kex")
+              ssh.fix == .available, !ssh.canUndo, !isAutoApplySuppressed("ssh-kex"),
+              !engine.wasEverApplied("ssh-kex")  // covers an undo done with the CLI
         else { return }
         changing = true
         let engine = engine
@@ -383,6 +387,8 @@ final class AppModel: ObservableObject {
                     if report.rolledBack { self.setAutoApplySuppressed("ssh-kex", true) }
                     self.notify(report.rolledBack ? "Quantum Guard rolled back a change" : "SSH now prefers post-quantum key exchange",
                                 report.rolledBack ? Self.rollbackNote : "Undo is in the Quantum Guard menu.")
+                case .failure(PQError.notApplicable(_)), .failure(PQError.fileChanged(_)):
+                    break  // the scan was out of date (e.g. the CLI changed the file); re-check below
                 case .failure:
                     self.setAutoApplySuppressed("ssh-kex", true)
                     self.notify("Quantum Guard couldn't apply the SSH fix", "Open Quantum Guard for details.")
@@ -486,4 +492,23 @@ enum LaunchArgs {
     #else
     static let all = Array(CommandLine.arguments.prefix(1))
     #endif
+}
+
+/// Settings as the app itself saved them. Plain UserDefaults also reads `-key value` launch
+/// arguments, which would let another process turn on auto-apply or skip onboarding.
+final class PersistentDefaults {
+    private let store: UserDefaults
+    private let domain: String
+    private var registered: [String: Any] = [:]
+
+    init(_ store: UserDefaults, domain: String) { self.store = store; self.domain = domain }
+
+    private func value(_ key: String) -> Any? { store.persistentDomain(forName: domain)?[key] ?? registered[key] }
+
+    func register(defaults: [String: Any]) { registered.merge(defaults) { $1 } }
+    func bool(forKey key: String) -> Bool { (value(key) as? NSNumber)?.boolValue ?? false }
+    func string(forKey key: String) -> String? { value(key) as? String }
+    func stringArray(forKey key: String) -> [String]? { value(key) as? [String] }
+    func dictionary(forKey key: String) -> [String: Any]? { value(key) as? [String: Any] }
+    func set(_ value: Any?, forKey key: String) { store.set(value, forKey: key) }
 }

@@ -15,16 +15,19 @@ public enum SSHConfigText {
         public var line: Int        // 0-based
     }
 
+    /// ssh splits only on ASCII whitespace. A no-break or ideographic space is part of a name.
+    static func isSpace(_ c: Character) -> Bool { c == " " || c == "\t" || c == "\r" || c == "\n" }
+
     public static func directives(_ text: String) -> [Directive] {
         var result: [Directive] = []
         for (index, raw) in text.components(separatedBy: "\n").enumerated() {
-            let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            let line = String(raw.drop(while: isSpace).reversed().drop(while: isSpace).reversed())
             if line.isEmpty || line.hasPrefix("#") { continue }
             var keyword = ""
             var rest = Substring(line)
-            while let c = rest.first, !c.isWhitespace, c != "=" { keyword.append(c); rest = rest.dropFirst() }
-            rest = rest.drop(while: { $0.isWhitespace })
-            if rest.first == "=" { rest = rest.dropFirst().drop(while: { $0.isWhitespace }) }
+            while let c = rest.first, !isSpace(c), c != "=" { keyword.append(c); rest = rest.dropFirst() }
+            rest = rest.drop(while: isSpace)
+            if rest.first == "=" { rest = rest.dropFirst().drop(while: isSpace) }
             result.append(Directive(keyword: keyword.lowercased(), args: tokenize(String(rest)), line: index))
         }
         return result
@@ -37,7 +40,7 @@ public enum SSHConfigText {
         var hasToken = false
         for c in s {
             if c == "\"" { inQuotes.toggle(); hasToken = true; continue }
-            if c.isWhitespace && !inQuotes {
+            if isSpace(c) && !inQuotes {
                 if hasToken { tokens.append(current); current = ""; hasToken = false }
                 continue
             }

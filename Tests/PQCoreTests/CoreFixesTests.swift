@@ -35,6 +35,45 @@ import Testing
         #expect(left.filter { $0.hasPrefix("ssh-config") }.count == 11)
     }
 
+    @Test func undoRefusesRecordsPointingOutsideItsFiles() throws {
+        let mac = try FakeMac()
+        func rec(_ target: String, _ backup: String?) -> AppliedRecord {
+            AppliedRecord(ruleId: "ssh-kex", appliedAt: Date(), targetPath: target, backupPath: backup,
+                          originalExisted: true, originalSHA256: nil, writtenSHA256: "x")
+        }
+        let isSSH: (URL) -> Bool = { SafeFile.isSSHConfig($0, env: mac.env) }
+        let goodBackup = mac.env.backupDir.appendingPathComponent("ssh-config-20261201-120000.bak").path
+        try FileManager.default.createDirectory(at: mac.env.backupDir, withIntermediateDirectories: true)
+        #expect(throws: Never.self) { try SafeFile.checkUndoPaths(rec(mac.env.sshConfig.path, goodBackup), env: mac.env, target: isSSH) }
+        #expect(throws: PQError.self) {   // another file in home
+            try SafeFile.checkUndoPaths(rec(mac.env.home.appendingPathComponent(".zshrc").path, goodBackup), env: mac.env, target: isSSH)
+        }
+        #expect(throws: PQError.self) {   // backup from elsewhere
+            try SafeFile.checkUndoPaths(rec(mac.env.sshConfig.path, "/tmp/payload"), env: mac.env, target: isSSH)
+        }
+    }
+
+    @Test func unreadableReadOnlyAndHardLinkedFilesAreNeverReplaced() throws {
+        let mac = try FakeMac()
+        let f = mac.env.home.appendingPathComponent("cfg")
+        try mac.write(f, Data("Host important\n".utf8))
+        chmod(f.path, 0o000)
+        #expect(throws: PQError.self) { try SafeFile.replace(f, with: Data("x".utf8), expectedSHA256: nil, backupDir: nil, backupLabel: "t") }
+        chmod(f.path, 0o600)
+        #expect(FileManager.default.contents(atPath: f.path) == Data("Host important\n".utf8))
+        chmod(f.path, 0o444)
+        #expect(throws: PQError.self) { try SafeFile.checkReplaceable(f) }
+        chmod(f.path, 0o600)
+        link(f.path, f.path + "2")
+        #expect(throws: PQError.self) { try SafeFile.checkReplaceable(f) }
+    }
+
+    @Test func onlyASCIIWhitespaceSplitsHostNames() {
+        let d = SSHConfigText.directives("Host foo\u{00A0}bar baz\n")
+        #expect(d.first?.args == ["foo\u{00A0}bar", "baz"])
+        #expect(throws: PQError.self) { try SafeFile.editableText(Data([0xEF, 0xBB, 0xBF] + Array("Host a\n".utf8)), name: "x") }
+    }
+
     @Test func corruptStateIsMovedAsideNotOverwritten() throws {
         let mac = try FakeMac()
         try mac.write(mac.env.stateDir.appendingPathComponent("state.json"), Data("{ not json".utf8))
