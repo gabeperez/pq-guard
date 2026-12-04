@@ -34,4 +34,5 @@ jobs:
         run: swift build --build-tests
 
       - name: Test
-        run: swift test --skip-build
+        # Serial: several tests shell out to ssh and defaults, which time out under parallel load on the small runner.
+        run: swift test --skip-build --no-parallel
