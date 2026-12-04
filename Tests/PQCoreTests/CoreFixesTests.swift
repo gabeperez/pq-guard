@@ -68,6 +68,17 @@ import Testing
         #expect(p.hosts.isEmpty)
     }
 
+    @Test func quotedHostNamesNeverReachTheMatchLine() {
+        // `Host "box exec /tmp/x"` is inert as a Host pattern but would run a command in a Match line.
+        let pinned = SSHConfigText.pinnedKexHosts("Host \"box exec /tmp/x\" ok.example\n  KexAlgorithms curve25519-sha256\n")
+        #expect(pinned.hosts.contains("box exec /tmp/x"))
+        #expect(!SSHConfigText.isPlainHostPattern("box exec /tmp/x"))
+        #expect(SSHConfigText.isPlainHostPattern("ok.example") && SSHConfigText.isPlainHostPattern("[::1]:2222"))
+        let block = SSHConfigText.makeBlock(directive: "KexAlgorithms ^a", exemptHosts: pinned.hosts, date: "d")
+        #expect(!block.joined().contains("exec"))
+        #expect(block.contains("Match originalhost *,!ok.example"))
+    }
+
     @Test func bashUsesTheStartupFileThatExists() throws {
         let mac = try FakeMac()
         try mac.write(mac.env.home.appendingPathComponent(".profile"), Data("export A=1\n".utf8))

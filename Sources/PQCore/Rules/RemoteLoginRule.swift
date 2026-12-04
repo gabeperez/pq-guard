@@ -28,7 +28,7 @@ public final class RemoteLoginRule: PQRule, @unchecked Sendable {
             "-o", "KexAlgorithms=\(usable.joined(separator: ","))",
             "-o", "BatchMode=yes", "-o", "PubkeyAuthentication=no", "-o", "PasswordAuthentication=no",
             "-o", "KbdInteractiveAuthentication=no", "-o", "GSSAPIAuthentication=no", "-o", "IdentityAgent=none",
-            "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "GlobalKnownHostsFile=/dev/null",
+            "-o", "StrictHostKeyChecking=yes", "-o", "UserKnownHostsFile=/dev/null", "-o", "GlobalKnownHostsFile=/dev/null",
             "-o", "ConnectTimeout=4", "127.0.0.1", "true",
         ], environment: Shell.baseEnvironment(), timeout: 10)
         let kex = SSHInspector.negotiatedKex(r.stderr)

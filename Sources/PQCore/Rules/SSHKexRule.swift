@@ -92,6 +92,10 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
             pinned.inMatchBlock = pinned.inMatchBlock || more.inMatchBlock
             pinned.wildcardHostBlock = pinned.wildcardHostBlock || more.wildcardHostBlock
         }
+        let unusual = pinned.hosts.filter { !SSHConfigText.isPlainHostPattern($0) }
+        guard unusual.isEmpty else {
+            throw PQError.notApplicable("A Host line in your SSH config has a name PQ Guard can't safely copy (\(unusual.count) found, for example one with spaces or quotes). Edit ~/.ssh/config by hand instead.")
+        }
         guard let directive = usableDirective(ctx) else {
             throw PQError.notApplicable("This Mac's OpenSSH has no post-quantum key exchange yet. A macOS update adds it.")
         }

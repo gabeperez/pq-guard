@@ -300,7 +300,7 @@ final class AppModel: ObservableObject {
                     self.changing = false
                     // A rolled-back fix stays off auto-apply, or the next audit would retry it in a loop.
                     self.setAutoApplySuppressed(plan.ruleId, report.rolledBack)
-                    if report.rolledBack { self.notify("PQ Guard rolled back a change", report.message) }
+                    if report.rolledBack { self.notify("PQ Guard rolled back a change", Self.rollbackNote) }
                     if plan.ruleId == Engine.hostRemovalId {
                         let gone = Set((plan.payload["aliases"] ?? "").split(separator: ",").map(String.init))
                         self.liveResults.removeAll { gone.contains($0.host) }
@@ -378,13 +378,14 @@ final class AppModel: ObservableObject {
                 switch result {
                 case .success(let report) where !report.regressions.isEmpty && !report.rolledBack:
                     self.setAutoApplySuppressed("ssh-kex", true)
-                    self.notify("PQ Guard couldn't undo a failed SSH fix", report.message)
+                    self.notify("PQ Guard couldn't undo a failed SSH fix", "Open PQ Guard to see which hosts stopped connecting.")
                 case .success(let report):
                     if report.rolledBack { self.setAutoApplySuppressed("ssh-kex", true) }
-                    self.notify(report.rolledBack ? "PQ Guard rolled back a change" : "SSH now prefers post-quantum key exchange", report.message)
-                case .failure(let error):
+                    self.notify(report.rolledBack ? "PQ Guard rolled back a change" : "SSH now prefers post-quantum key exchange",
+                                report.rolledBack ? Self.rollbackNote : "Undo is in the PQ Guard menu.")
+                case .failure:
                     self.setAutoApplySuppressed("ssh-kex", true)
-                    self.notify("PQ Guard couldn't apply the SSH fix", error.localizedDescription)
+                    self.notify("PQ Guard couldn't apply the SSH fix", "Open PQ Guard for details.")
                 }
                 self.refresh(reason: "auto-apply", fresh: true)
             }
@@ -424,6 +425,9 @@ final class AppModel: ObservableObject {
         }
         launchAtLogin = SMAppService.mainApp.status == .enabled
     }
+
+    /// Notifications can show on the lock screen, so they never name hosts or file paths.
+    static let rollbackNote = "A host stopped connecting after the change, so the backup was restored. Open PQ Guard for details."
 
     func notify(_ title: String, _ body: String) {
         guard canNotify, !sandboxed else { return }

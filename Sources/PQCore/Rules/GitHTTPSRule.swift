@@ -53,8 +53,9 @@ public final class GitHTTPSRule: PQRule, @unchecked Sendable {
 
     /// Uses the user's own key and agent, exactly like `git clone git@host:…`: this is the one check
     /// that logs in. Forwarding, connection sharing and remote commands from the user's config are off.
-    func sshAuth(_ host: String) -> Access {
+    func sshAuth(_ host: String, env: PQEnvironment) -> Access {
         var args = ["-T"]
+        if !env.usesDefaultSSHConfig { args += ["-F", env.sshConfig.path] }
         for o in ["BatchMode=yes", "ConnectTimeout=8", "UpdateHostKeys=no", "ForwardAgent=no", "ForwardX11=no",
                   "ClearAllForwardings=yes", "ControlMaster=no", "ControlPath=none", "RemoteCommand=none",
                   "PermitLocalCommand=no"] { args += ["-o", o] }
@@ -85,17 +86,19 @@ public final class GitHTTPSRule: PQRule, @unchecked Sendable {
         return false
     }
 
-    /// A working key is cached for a day; a missing one only briefly, so adding the key
-    /// on the website shows up on the next check.
+    /// A working key is cached for a day, a refused one for an hour and an unreachable host for
+    /// half an hour. A manual refresh (fresh) checks again, so a newly added key shows up then.
     func access(_ host: String, ctx: RuleContext) -> Access {
         guard knownHost(host, ctx: ctx) else { return .notUsed }
         let key = "gitauth|\(host)"
         if !ctx.fresh {
             if ctx.state.cached(key, maxAge: 24 * 3600) == "works" { return .works }
-            if ctx.state.cached(key, maxAge: 120) == "keyNotAdded" { return .keyNotAdded }
+            // Failures are cached too, so routine checks don't keep logging in. Refresh skips the cache.
+            if ctx.state.cached(key, maxAge: 3600) == "keyNotAdded" { return .keyNotAdded }
+            if ctx.state.cached(key, maxAge: 1800) == "unreachable" { return .unreachable }
         }
-        let result = sshAuth(host)
-        if result != .unreachable { ctx.state.setCached(key, result.rawValue) }
+        let result = sshAuth(host, env: ctx.env)
+        ctx.state.setCached(key, result.rawValue)
         return result
     }
 

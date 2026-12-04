@@ -18,7 +18,7 @@ public final class CurlRule: PQRule, @unchecked Sendable {
         let version = Shell.run(curl, ["--version"], timeout: 5).stdout.lineList.first.map(String.init) ?? ""
         let key = "trace|\(curl)|\(version)"
         if !ctx.fresh, let hit = ctx.state.cached(key, maxAge: 6 * 3600) { return hit }
-        let r = Shell.run(curl, ["-s", "--max-time", "8", traceURL], timeout: 12)
+        let r = Shell.run(curl, ["-q", "-s", "--proto", "=https", "--max-time", "8", traceURL], timeout: 12)
         guard let line = r.stdout.lineList.first(where: { $0.hasPrefix("kex=") }) else { return nil }
         let kex = String(line.dropFirst(4))
         ctx.state.setCached(key, kex)

@@ -117,7 +117,16 @@ public enum SSHConfigText {
     static func isBegin(_ line: String) -> Bool { line.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix(beginMarker) }
     static func isEnd(_ line: String) -> Bool { line.trimmingCharacters(in: .whitespacesAndNewlines) == endMarker }
 
+    /// A Host pattern safe to write unquoted into `Match originalhost`. A quoted name with spaces
+    /// would split into extra Match criteria there, and `exec` among them runs a command.
+    public static func isPlainHostPattern(_ token: String) -> Bool {
+        !token.isEmpty && token.unicodeScalars.allSatisfy {
+            CharacterSet.alphanumerics.contains($0) || "._-%:@[]*?".unicodeScalars.contains($0)
+        } && token.unicodeScalars.allSatisfy(\.isASCII)
+    }
+
     public static func makeBlock(directive: String, exemptHosts: [String], date: String) -> [String] {
+        let exemptHosts = exemptHosts.filter(isPlainHostPattern)
         let begin = "\(beginMarker) prefer post-quantum key exchange (added \(date)). Undo in PQ Guard, or delete through the end marker."
         if exemptHosts.isEmpty {
             return [begin, directive, endMarker]
