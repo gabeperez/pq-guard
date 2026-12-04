@@ -67,6 +67,9 @@ final class Onboarding: ObservableObject {
 
     private func finishScan() {
         before = ruleOrder.compactMap { scanResults[$0] }
+        if app.sandboxed {  // test runs only: lets CI see what the scan decided
+            for c in before { FileHandle.standardError.write(Data("SCAN \(c.id) status=\(c.status.token) fix=\(c.fix.rawValue) note=\(c.fixNote ?? "-")\n".utf8)) }
+        }
         app.setChecks(before)
         preparePlans()
     }

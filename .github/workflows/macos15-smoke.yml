@@ -71,6 +71,7 @@ jobs:
           if kill -0 $PID; then echo "APP_ALIVE onboarding run"; else echo "APP_CRASHED"; cat shots/app2.log; exit 1; fi
           screencapture -x shots/onboarding.png || true
           kill $PID || true
+          grep SCAN shots/app2.log || true
 
       - uses: actions/upload-artifact@v4
         if: always()
