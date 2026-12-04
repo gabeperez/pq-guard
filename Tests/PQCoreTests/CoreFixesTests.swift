@@ -1,0 +1,76 @@
+import Foundation
+import Testing
+@testable import PQCore
+
+/// Regression tests for the 0.3.1 review fixes.
+@Suite struct StateStoreTests {
+    func record(_ id: String) -> AppliedRecord {
+        AppliedRecord(ruleId: id, appliedAt: Date(), targetPath: "/tmp/x", backupPath: nil, originalExisted: true,
+                      originalSHA256: nil, writtenSHA256: "abc")
+    }
+
+    @Test func twoProcessesDontEraseEachOthersRecords() throws {
+        let mac = try FakeMac()
+        let app = StateStore(env: mac.env), cli = StateStore(env: mac.env)
+        _ = app.record("ssh-kex")                      // the app has already looked at state
+        cli.setRecord(record("ssh-kex"), for: "ssh-kex") // the CLI applies a fix
+        app.setCached("curl", "X25519")                 // the app writes its cache afterwards
+        #expect(app.record("ssh-kex") != nil)
+        #expect(StateStore(env: mac.env).record("ssh-kex") != nil)
+    }
+
+    @Test func corruptStateIsMovedAsideNotOverwritten() throws {
+        let mac = try FakeMac()
+        try mac.write(mac.env.stateDir.appendingPathComponent("state.json"), Data("{ not json".utf8))
+        let store = StateStore(env: mac.env)
+        #expect(store.record("ssh-kex") == nil)
+        let names = try FileManager.default.contentsOfDirectory(atPath: mac.env.stateDir.path)
+        #expect(names.contains { $0.hasPrefix("state.corrupt-") })
+    }
+}
+
+@Suite struct ConfigEditTests {
+    @Test func removingAHostKeepsQuotedNamesAndComments() {
+        let r = SSHConfigText.removeAliases(["other"], from: "Host \"my box\" other\n  User a\n")
+        #expect(r.text == "Host \"my box\"\n  User a\n")
+        let c = SSHConfigText.removeAliases(["b"], from: "Host a b # work machines\n  User a\n")
+        #expect(c.text == "Host a # work machines\n  User a\n")
+    }
+
+    @Test func removingTheLastHostKeepsIncludeAndNewline() {
+        let text = "Host keep\n  User a\nHost gone\n  User b\nInclude ~/.orbstack/ssh/config\n"
+        let r = SSHConfigText.removeAliases(["gone"], from: text)
+        #expect(r.text == "Host keep\n  User a\nInclude ~/.orbstack/ssh/config\n")
+        let last = SSHConfigText.removeAliases(["gone"], from: "Host keep\n  User a\nHost gone\n  User b\n")
+        #expect(last.text == "Host keep\n  User a\n")
+    }
+
+    @Test func crlfBlockIsFoundAndRemoved() {
+        let text = "# PQ Guard: x\r\nKexAlgorithms ^a\r\n# PQ Guard end\r\nHost h\r\n"
+        #expect(SSHConfigText.removeBlock(from: text) == "Host h\r\n")
+    }
+
+    @Test func aLoneEndMarkerStillCountsAsPresent() {
+        #expect(SSHConfigText.containsBlock("KexAlgorithms ^a\n# PQ Guard end\n"))
+        #expect(SSHConfigText.removeBlock(from: "KexAlgorithms ^a\n# PQ Guard end\n") == nil)
+    }
+
+    @Test func nonUTF8FilesAreRefused() {
+        #expect(throws: PQError.self) { try SafeFile.editableText(Data([0x63, 0x61, 0x66, 0xE9]), name: "x") }
+        #expect((try? SafeFile.editableText(Data("café".utf8), name: "x")) == "café")
+    }
+
+    @Test func wildcardHostPinIsReported() {
+        let p = SSHConfigText.pinnedKexHosts("Host * !bastion\n  KexAlgorithms curve25519-sha256\n")
+        #expect(p.wildcardHostBlock)
+        #expect(p.hosts.isEmpty)
+    }
+
+    @Test func bashUsesTheStartupFileThatExists() throws {
+        let mac = try FakeMac()
+        try mac.write(mac.env.home.appendingPathComponent(".profile"), Data("export A=1\n".utf8))
+        #expect(LoginShell.profile(for: "/bin/bash", home: mac.env.home)?.url.lastPathComponent == ".profile")
+        try mac.write(mac.env.home.appendingPathComponent(".bash_profile"), Data("\n".utf8))
+        #expect(LoginShell.profile(for: "/bin/bash", home: mac.env.home)?.url.lastPathComponent == ".bash_profile")
+    }
+}

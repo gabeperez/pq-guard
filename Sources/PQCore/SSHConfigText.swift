@@ -68,14 +68,16 @@ public enum SSHConfigText {
 
     /// Host patterns whose own block sets KexAlgorithms. A global line placed above them
     /// would win ("first value wins"), so the fix exempts them instead of overriding them.
-    public static func pinnedKexHosts(_ text: String) -> (hosts: [String], inMatchBlock: Bool) {
+    public static func pinnedKexHosts(_ text: String) -> (hosts: [String], inMatchBlock: Bool, wildcardHostBlock: Bool) {
         var current: Directive?
         var hosts: [String] = []
         var inMatch = false
+        var wildcard = false
         for d in directives(text) {
             if d.keyword == "host" || d.keyword == "match" { current = d; continue }
             guard d.keyword == "kexalgorithms", let block = current else { continue }
             if block.keyword == "host" {
+                if block.args.contains("*") { wildcard = true }
                 for token in block.args where !token.hasPrefix("!") && token != "*" && !hosts.contains(token) {
                     hosts.append(token)
                 }
@@ -83,7 +85,7 @@ public enum SSHConfigText {
                 inMatch = true
             }
         }
-        return (hosts, inMatch)
+        return (hosts, inMatch, wildcard)
     }
 
     /// The first top-level KexAlgorithms value, if the file sets one outside any Host/Match block.
@@ -107,9 +109,13 @@ public enum SSHConfigText {
         return kept.isEmpty ? nil : "\(parts[0]) \(prefix)\(kept.joined(separator: ","))"
     }
 
+    /// True if either marker is present, so a half-deleted block is never followed by a second one.
     public static func containsBlock(_ text: String) -> Bool {
-        text.components(separatedBy: "\n").contains { $0.hasPrefix(beginMarker) }
+        text.components(separatedBy: "\n").contains { isBegin($0) || isEnd($0) }
     }
+
+    static func isBegin(_ line: String) -> Bool { line.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix(beginMarker) }
+    static func isEnd(_ line: String) -> Bool { line.trimmingCharacters(in: .whitespacesAndNewlines) == endMarker }
 
     public static func makeBlock(directive: String, exemptHosts: [String], date: String) -> [String] {
         let begin = "\(beginMarker) prefer post-quantum key exchange (added \(date)). Undo in PQ Guard, or delete through the end marker."
@@ -143,8 +149,8 @@ public enum SSHConfigText {
     /// Removes the first marked block. Returns nil when no complete block is present.
     public static func removeBlock(from text: String) -> String? {
         var lines = text.components(separatedBy: "\n")
-        guard let start = lines.firstIndex(where: { $0.hasPrefix(beginMarker) }),
-              let end = lines[start...].firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == endMarker })
+        guard let start = lines.firstIndex(where: isBegin),
+              let end = lines[start...].firstIndex(where: isEnd)
         else { return nil }
         lines.removeSubrange(start...end)
         return lines.joined(separator: "\n")
@@ -177,15 +183,23 @@ public enum SSHConfigText {
             if !keep.isEmpty {
                 let indent = String(lines[i].prefix { $0 == " " || $0 == "\t" })
                 let keyword = lines[i].trimmingCharacters(in: .whitespaces).prefix { !$0.isWhitespace && $0 != "=" }
-                let newLine = "\(indent)\(keyword) \(keep.joined(separator: " "))"
+                // Re-quote names with spaces so `"my box"` stays one alias; keep a trailing comment.
+                let names = keep.map { $0.contains(where: \.isWhitespace) ? "\"\($0)\"" : $0 }
+                var newLine = "\(indent)\(keyword) \(names.joined(separator: " "))"
+                if !lines[i].contains("\""), let hash = lines[i].range(of: #"\s#.*$"#, options: .regularExpression) {
+                    newLine += lines[i][hash]
+                }
                 preview += ["- " + lines[i], "+ " + newLine]
                 lines[i] = newLine
                 i += 1
                 continue
             }
+            // Stop at the next block, at an Include (usually meant globally), and before the final
+            // empty element so the file keeps its trailing newline.
+            let limit = lines.last == "" ? lines.count - 1 : lines.count
             var end = i + 1
-            while end < lines.count && !isBlockStart(lines[end]) { end += 1 }
-            if end < lines.count {
+            while end < limit && !isBlockStart(lines[end]) && directives(lines[end]).first?.keyword != "include" { end += 1 }
+            if end < limit {
                 // Comments and blank lines right above the next block belong to it.
                 while end - 1 > i, lines[end - 1].trimmingCharacters(in: .whitespaces).isEmpty || lines[end - 1].trimmingCharacters(in: .whitespaces).hasPrefix("#") {
                     end -= 1

@@ -80,12 +80,17 @@ enum BlockFile {
         }
 
         // Edited by hand since the fix: take out only PQ Guard's lines and keep everything else.
-        if let current, let stripped = SSHConfigText.removeBlock(from: String(decoding: current, as: UTF8.self)) {
+        let currentText = try current.map { try SafeFile.editableText($0, name: url.path) }
+        if let currentText, let stripped = SSHConfigText.removeBlock(from: currentText) {
             _ = try SafeFile.replace(url, with: Data(stripped.utf8), expectedSHA256: currentSHA,
                                      backupDir: ctx.env.backupDir, backupLabel: label, validate: validate)
             return UndoReport(ruleId: record.ruleId, mode: .removedBlock,
                               message: "The file was edited after the fix, so only PQ Guard's lines were removed. Your other edits are kept.",
                               byteIdentical: nil)
+        }
+        if let currentText, SSHConfigText.containsBlock(currentText) {
+            // One marker is left but not the other. Guessing could delete the user's own lines.
+            throw PQError.notApplicable("Only part of PQ Guard's block is left in \(url.path) (one of its marker lines was deleted). Remove the remaining PQ Guard lines by hand. Nothing was changed.")
         }
         return UndoReport(ruleId: record.ruleId, mode: .nothingToUndo,
                           message: "PQ Guard's lines are no longer in the file, so there was nothing to undo.",
@@ -109,14 +114,26 @@ enum LoginShell {
             .last { $0.hasPrefix("/") }
     }
 
+    /// A GUI app never sees a ZDOTDIR set in ~/.zshenv, so ask zsh itself. Only for the real home
+    /// folder; sandboxed runs use their own.
+    static func zdotdir(shell: String, home: URL) -> URL {
+        guard home.standardizedFileURL.path == FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path else { return home }
+        let r = Shell.run(shell, ["-l", "-i", "-c", "print -r -- \"${ZDOTDIR:-$HOME}\""], timeout: 20)
+        let dir = r.stdout.lineList.map { $0.trimmingCharacters(in: .whitespaces) }.last { $0.hasPrefix("/") }
+        return dir.map { URL(fileURLWithPath: String($0)) } ?? home
+    }
+
     /// The file a PATH line goes in, and how to syntax-check it without running it.
     static func profile(for shell: String, home: URL) -> (url: URL, check: [String])? {
         switch (shell as NSString).lastPathComponent {
         case "zsh":
-            let dir = ProcessInfo.processInfo.environment["ZDOTDIR"].map { URL(fileURLWithPath: $0) } ?? home
-            return (dir.appendingPathComponent(".zshrc"), [shell, "-n"])
+            return (zdotdir(shell: shell, home: home).appendingPathComponent(".zshrc"), [shell, "-n"])
         case "bash":
-            return (home.appendingPathComponent(".bash_profile"), [shell, "-n"])
+            // bash login shells read only the first of these that exists. Creating .bash_profile
+            // when the user's settings live in .profile would stop .profile from loading.
+            let candidates = [".bash_profile", ".bash_login", ".profile"].map { home.appendingPathComponent($0) }
+            let existing = candidates.first { FileManager.default.fileExists(atPath: $0.path) }
+            return (existing ?? candidates[0], [shell, "-n"])
         default:
             return nil
         }

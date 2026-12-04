@@ -58,6 +58,21 @@ public struct SSHInspector: Sendable {
         return out
     }
 
+    /// The text of every file the config Includes (one level), for finding pinned hosts in them.
+    public func includedTexts(_ text: String) -> [String] {
+        var out: [String] = []
+        let sshDir = env.sshConfig.deletingLastPathComponent().path
+        for pattern in SSHConfigText.includes(text) {
+            var p = pattern
+            if p.hasPrefix("~/") { p = env.home.path + p.dropFirst(1) }
+            if !p.hasPrefix("/") { p = sshDir + "/" + p }
+            for file in glob(p) {
+                if let data = FileManager.default.contents(atPath: file) { out.append(String(decoding: data, as: UTF8.self)) }
+            }
+        }
+        return out
+    }
+
     func includedAliases(_ text: String) -> [String] {
         var out: [String] = []
         let sshDir = env.sshConfig.deletingLastPathComponent().path

@@ -32,6 +32,16 @@ public enum SafeFile {
         throw PQError.io("Too many symbolic links at \(url.path)")
     }
 
+    /// Text for editing. Refuses bytes that aren't UTF-8, because decoding them leniently and
+    /// writing back would silently replace them (e.g. a Latin-1 comment) with U+FFFD.
+    public static func editableText(_ data: Data?, name: String) throws -> String {
+        guard let data else { return "" }
+        guard let text = String(data: data, encoding: .utf8) else {
+            throw PQError.notApplicable("\(name) contains text that isn't UTF-8, so PQ Guard won't edit it. Nothing was changed.")
+        }
+        return text
+    }
+
     public static func read(_ url: URL) -> Data? {
         guard let target = try? resolveTarget(url) else { return nil }
         return FileManager.default.contents(atPath: target.path)

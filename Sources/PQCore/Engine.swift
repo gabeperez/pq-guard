@@ -83,10 +83,16 @@ public final class Engine: @unchecked Sendable {
         report.regressions = report.after.filter { reachableBefore.contains($0.host) && !$0.reachedKex }.map(\.host)
 
         if !report.regressions.isEmpty {
-            let undo = try rule.undo(context())
-            state.setRecord(nil, for: rule.spec.id)
-            report.rolledBack = true
-            report.message = "Rolled back: \(report.regressions.joined(separator: ", ")) connected before the change but not after. \(undo.message)"
+            let hosts = report.regressions.joined(separator: ", ")
+            do {
+                let undo = try rule.undo(context())
+                state.setRecord(nil, for: rule.spec.id)
+                report.rolledBack = true
+                report.message = "Rolled back: \(hosts) connected before the change but not after. \(undo.message)"
+            } catch {
+                // The change is still in place; say so instead of failing with only the undo error.
+                report.message = "\(hosts) connected before the change but not after, and putting the file back failed: \(error.localizedDescription) The change is still applied. Backup: \(record.backupPath ?? "none")"
+            }
         } else {
             let pq = report.after.filter(\.isPQ).count
             report.message = "Applied. \(pq) of \(report.after.count) hosts negotiated post-quantum key exchange."
@@ -107,7 +113,7 @@ public final class Engine: @unchecked Sendable {
 
     public func planHostRemoval(_ aliases: [String]) throws -> FixPlan {
         guard let data = SafeFile.read(env.sshConfig) else { throw PQError.notApplicable("~/.ssh/config doesn't exist.") }
-        let text = String(decoding: data, as: UTF8.self)
+        let text = try SafeFile.editableText(data, name: "~/.ssh/config")
         let removal = SSHConfigText.removeAliases(Set(aliases), from: text)
         guard !removal.removed.isEmpty else {
             throw PQError.notApplicable("\(aliases.joined(separator: ", ")) isn't a Host name in ~/.ssh/config.")
@@ -131,17 +137,25 @@ public final class Engine: @unchecked Sendable {
             throw PQError.fileChanged("~/.ssh/config")
         }
         let aliases = Set((plan.payload["aliases"] ?? "").split(separator: ",").map(String.init))
-        let removal = SSHConfigText.removeAliases(aliases, from: String(decoding: data, as: UTF8.self))
+        let removal = SSHConfigText.removeAliases(aliases, from: try SafeFile.editableText(data, name: "~/.ssh/config"))
         let inspector = SSHInspector(env: env)
         let outcome = try SafeFile.replace(env.sshConfig, with: Data(removal.text.utf8), expectedSHA256: SafeFile.sha256(data),
                                            backupDir: env.backupDir, backupLabel: "ssh-config") { candidate in
             let eff = inspector.effective(host: "*", config: candidate)
             guard eff.ok else { throw PQError.validationFailed(eff.error) }
         }
-        state.setRecord(AppliedRecord(ruleId: Self.hostRemovalId, appliedAt: Date(), targetPath: outcome.target.path,
-                                      backupPath: outcome.backup?.path, originalExisted: true,
-                                      originalSHA256: outcome.originalSHA256, writtenSHA256: outcome.writtenSHA256 ?? "",
-                                      extra: ["aliases": removal.removed.joined(separator: ",")]), for: Self.hostRemovalId)
+        var record = AppliedRecord(ruleId: Self.hostRemovalId, appliedAt: Date(), targetPath: outcome.target.path,
+                                   backupPath: outcome.backup?.path, originalExisted: true,
+                                   originalSHA256: outcome.originalSHA256, writtenSHA256: outcome.writtenSHA256 ?? "",
+                                   extra: ["aliases": removal.removed.joined(separator: ",")])
+        // An earlier removal is still undoable: keep its backup so Restore brings back every host.
+        if let earlier = state.record(Self.hostRemovalId), earlier.writtenSHA256 == SafeFile.sha256(data) {
+            record.backupPath = earlier.backupPath
+            record.originalSHA256 = earlier.originalSHA256
+            record.extra["aliases"] = ((earlier.extra["aliases"] ?? "").split(separator: ",").map(String.init) + removal.removed)
+                .joined(separator: ",")
+        }
+        state.setRecord(record, for: Self.hostRemovalId)
         return ApplyReport(ruleId: Self.hostRemovalId, message: "Removed \(removal.removed.joined(separator: ", ")) from ~/.ssh/config.",
                            backupPath: outcome.backup?.path)
     }

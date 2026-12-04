@@ -75,11 +75,19 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
     }
 
     public func plan(_ ctx: RuleContext) throws -> FixPlan {
-        let (text, sha) = readConfig(ctx.env)
+        let (_, sha) = readConfig(ctx.env)
+        let text = try SafeFile.editableText(SafeFile.read(ctx.env.sshConfig), name: "~/.ssh/config")
         if SSHConfigText.containsBlock(text) {
             throw PQError.notApplicable("~/.ssh/config already has PQ Guard's line.")
         }
-        let pinned = SSHConfigText.pinnedKexHosts(text)
+        // Hosts pinned in included files count too: the line at the top would override them as well.
+        var pinned = SSHConfigText.pinnedKexHosts(text)
+        for included in ctx.inspector.includedTexts(text) {
+            let more = SSHConfigText.pinnedKexHosts(included)
+            for host in more.hosts where !pinned.hosts.contains(host) { pinned.hosts.append(host) }
+            pinned.inMatchBlock = pinned.inMatchBlock || more.inMatchBlock
+            pinned.wildcardHostBlock = pinned.wildcardHostBlock || more.wildcardHostBlock
+        }
         guard let directive = usableDirective(ctx) else {
             throw PQError.notApplicable("This Mac's OpenSSH has no post-quantum key exchange yet. A macOS update adds it.")
         }
@@ -95,6 +103,9 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
         }
         if !pinned.hosts.isEmpty {
             warnings.append("Hosts with their own KexAlgorithms line keep it: \(pinned.hosts.joined(separator: ", ")).")
+        }
+        if pinned.wildcardHostBlock {
+            warnings.append("A Host * block in your config sets KexAlgorithms. PQ Guard's line comes first, so it replaces that setting for the hosts it covers.")
         }
         if pinned.inMatchBlock {
             warnings.append("A Match block in your config sets KexAlgorithms. It will be overridden for the hosts it matches.")
@@ -116,8 +127,9 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
 
     public func apply(_ plan: FixPlan, _ ctx: RuleContext) throws -> AppliedRecord {
         try ctx.env.ensureDirectories()
-        let (text, sha) = readConfig(ctx.env)
+        let (_, sha) = readConfig(ctx.env)
         guard (sha ?? "") == plan.payload["sourceSHA"] else { throw PQError.fileChanged("~/.ssh/config") }
+        let text = try SafeFile.editableText(SafeFile.read(ctx.env.sshConfig), name: "~/.ssh/config")
         guard let blockText = plan.payload["block"] else { throw PQError.io("Plan is missing its change.") }
         let newText = SSHConfigText.insert(block: blockText.components(separatedBy: "\n"), into: text)
 

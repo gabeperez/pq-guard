@@ -18,7 +18,7 @@ The CLI ships inside the app at `PQ Guard.app/Contents/Helpers/pqguard`.
 | 1 | An error (message on stderr) |
 | 64 | Bad usage |
 
-`pqguard fix` also exits 3 when a change was rolled back because a host that connected before the change stopped connecting after it.
+`pqguard fix` also exits 3, with or without `--json`, when a host that connected before the change stopped connecting after it. The report's `rolledBack` says whether the change was undone automatically.
 
 ## Output (schema version 1)
 

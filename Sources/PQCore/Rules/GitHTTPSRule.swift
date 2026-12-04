@@ -219,12 +219,22 @@ public final class GitHTTPSRule: PQRule, @unchecked Sendable {
             added.append(host)
         }
         let after = SafeFile.read(configURL)
-        return AppliedRecord(
+        var record = AppliedRecord(
             ruleId: spec.id, appliedAt: Date(), targetPath: (try? SafeFile.resolveTarget(configURL).path) ?? configPath,
             backupPath: backup?.path, originalExisted: before != nil,
             originalSHA256: before.map(SafeFile.sha256), writtenSHA256: after.map(SafeFile.sha256) ?? "",
             extra: ["hosts": hostList, "git": git]
         )
+        // Applied before for other hosts: keep the first backup and remember every host, so Undo
+        // takes all of them out, not only the latest ones.
+        if let earlier = ctx.state.record(spec.id) {
+            record.backupPath = earlier.backupPath
+            record.originalExisted = earlier.originalExisted
+            record.originalSHA256 = earlier.originalSHA256
+            let all = (earlier.extra["hosts"] ?? "").split(separator: ",").map(String.init) + hosts
+            record.extra["hosts"] = all.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.joined(separator: ",")
+        }
+        return record
     }
 
     func unset(_ host: String, git: String) {

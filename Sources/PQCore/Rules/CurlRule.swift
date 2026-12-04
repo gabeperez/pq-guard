@@ -76,7 +76,7 @@ public final class CurlRule: PQRule, @unchecked Sendable {
             throw PQError.notApplicable("Your shell (\(shell)) isn't supported yet.")
         }
         let data = SafeFile.read(profile.url)
-        let text = data.map { String(decoding: $0, as: UTF8.self) } ?? ""
+        let text = try SafeFile.editableText(data, name: "~/" + profile.url.lastPathComponent)
         if SSHConfigText.containsBlock(text) { throw PQError.notApplicable("\(profile.url.lastPathComponent) already has PQ Guard's PATH line.") }
         let block = pathBlock(prefix)
         let curlInstalled = FileManager.default.isExecutableFile(atPath: "\(prefix)/opt/curl/bin/curl")
@@ -122,7 +122,7 @@ public final class CurlRule: PQRule, @unchecked Sendable {
             }
         }
 
-        let text = data.map { String(decoding: $0, as: UTF8.self) } ?? ""
+        let text = try SafeFile.editableText(data, name: "~/" + profile.lastPathComponent)
         let newText = SSHConfigText.append(block: pathBlock(prefix), to: text)
         let outcome = try SafeFile.replace(
             profile, with: Data(newText.utf8), expectedSHA256: data.map(SafeFile.sha256),

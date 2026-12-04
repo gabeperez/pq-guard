@@ -168,14 +168,15 @@ case "fix":
         let hosts = live ? engine.liveHosts(includeMine: mine) : []
         if !hosts.isEmpty { print("Testing \(hosts.joined(separator: ", ")) before and after…") }
         let report = try engine.apply(plan, liveHosts: hosts)
-        if json { emit(report); exit(0) }
+        let code: Int32 = report.rolledBack || !report.regressions.isEmpty ? 3 : 0
+        if json { emit(report); exit(code) }
         print("\n" + report.message)
         if let b = report.backupPath { print("Backup: \(b)") }
         printProbes("Before:", report.before)
         printProbes("After:", report.after)
         print()
         engine.audit(only: [id], fresh: true).forEach(printCheck)
-        exit(report.rolledBack ? 3 : 0)
+        exit(code)
     } catch { fail(error) }
 
 case "verify":
