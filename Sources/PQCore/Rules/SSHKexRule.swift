@@ -40,7 +40,10 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
         result.hosts = hosts
 
         let starPQ = pqSet.contains(first)
-        let classicalAliases = hosts.dropFirst().filter { !$0.isPQ }
+        // Hosts with their own KexAlgorithms line are the user's choice, and the fix exempts them on
+        // purpose, so they don't count as "still classical". Details list them.
+        let ownChoice = Set(SSHConfigText.pinnedKexHosts(text).hosts)
+        let classicalAliases = hosts.dropFirst().filter { !$0.isPQ && !ownChoice.contains($0.host) }
         if !starPQ {
             result.status = .notPQ
             result.summary = "SSH offers \(first) first"

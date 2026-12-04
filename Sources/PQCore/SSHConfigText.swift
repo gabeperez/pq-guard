@@ -157,16 +157,25 @@ public enum SSHConfigText {
     }
 
     /// Puts the block at the very top, above every Host, Match and Include line.
+    /// The file's own line ending, so added lines match it: CRLF when most lines use it.
+    static func lineEnding(of text: String) -> String {
+        let lines = text.components(separatedBy: "\n").dropLast()
+        guard !lines.isEmpty else { return "\n" }
+        return lines.filter { $0.hasSuffix("\r") }.count * 2 > lines.count ? "\r\n" : "\n"
+    }
+
     public static func insert(block: [String], into text: String) -> String {
-        let blockText = block.joined(separator: "\n")
-        return text.isEmpty ? blockText + "\n" : blockText + "\n" + text
+        let eol = lineEnding(of: text)
+        let blockText = block.joined(separator: eol)
+        return text.isEmpty ? blockText + eol : blockText + eol + text
     }
 
     /// Appends the block at the end (shell profiles, where the last PATH change wins).
     public static func append(block: [String], to text: String) -> String {
-        let blockText = block.joined(separator: "\n") + "\n"
+        let eol = lineEnding(of: text)
+        let blockText = block.joined(separator: eol) + eol
         if text.isEmpty { return blockText }
-        return text + (text.hasSuffix("\n") ? "" : "\n") + blockText
+        return text + (text.hasSuffix("\n") ? "" : eol) + blockText
     }
 
     /// Removes the first marked block. Returns nil when no complete block is present.
@@ -219,6 +228,7 @@ public enum SSHConfigText {
                 if !lines[i].contains("\""), let hash = lines[i].range(of: #"\s#.*$"#, options: .regularExpression) {
                     newLine += lines[i][hash]
                 }
+                if lines[i].hasSuffix("\r") && !newLine.hasSuffix("\r") { newLine += "\r" }  // keep CRLF
                 preview += ["- " + lines[i], "+ " + newLine]
                 lines[i] = newLine
                 i += 1

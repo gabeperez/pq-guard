@@ -126,6 +126,14 @@ import Testing
         #expect(SSHConfigText.removeAliases(["c"], from: "Host keep c\n").text == "Host keep\n")
     }
 
+    @Test func addedLinesUseTheFilesLineEndings() {
+        let crlf = "Host a\r\n  User x\r\n"
+        let inserted = SSHConfigText.insert(block: ["# b", "c"], into: crlf)
+        #expect(inserted == "# b\r\nc\r\n" + crlf)
+        #expect(SSHConfigText.insert(block: ["# b"], into: "Host a\n") == "# b\nHost a\n")
+        #expect(SSHConfigText.removeAliases(["b"], from: "Host a b\r\n  User x\r\n").text == "Host a\r\n  User x\r\n")
+    }
+
     @Test func aLoneEndMarkerStillCountsAsPresent() {
         #expect(SSHConfigText.containsBlock("KexAlgorithms ^a\n# Quantum Guard end\n"))
         #expect(SSHConfigText.removeBlock(from: "KexAlgorithms ^a\n# Quantum Guard end\n") == nil)
