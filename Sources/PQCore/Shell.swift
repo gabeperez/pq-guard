@@ -106,7 +106,7 @@ public enum Shell {
         // A grandchild can keep the pipes open after the child exits; don't wait on it forever.
         _ = group.wait(timeout: .now() + 3)
 
-        if ProcessInfo.processInfo.environment["PQGUARD_TRACE"] != nil {
+        if ProcessInfo.processInfo.environment["QGUARD_TRACE"] != nil || ProcessInfo.processInfo.environment["PQGUARD_TRACE"] != nil {
             let line = String(format: "SHELL %.2fs status=%d timedOut=%@ %@ %@\n", Date().timeIntervalSince(started),
                               process.terminationStatus, timedOut.isSet ? "yes" : "no", executable, arguments.joined(separator: " "))
             FileHandle.standardError.write(Data(Redact.home(line).utf8))

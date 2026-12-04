@@ -73,10 +73,10 @@ fi
 
 if [ "${NOTARIZE:-0}" = "1" ]; then
     : "${NOTARY_PROFILE:?set NOTARY_PROFILE to your notarytool keychain profile}"
-    ZIP="$(mktemp -d)/PQGuard.zip"
+    ZIP="$(mktemp -d)/Quantum-Guard.zip"
     ditto -c -k --keepParent "$APP" "$ZIP"
     xcrun notarytool submit "$ZIP" --keychain-profile "$NOTARY_PROFILE" --wait
     xcrun stapler staple "$APP"
-    mkdir -p dist && ditto -c -k --keepParent "$APP" dist/PQGuard.zip
-    echo "✓ notarized: dist/PQGuard.zip"
+    mkdir -p dist && ditto -c -k --keepParent "$APP" dist/Quantum-Guard.zip
+    echo "✓ notarized: dist/Quantum-Guard.zip"
 fi

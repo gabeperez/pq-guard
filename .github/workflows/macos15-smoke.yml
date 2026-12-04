@@ -67,7 +67,7 @@ jobs:
           if kill -0 $PID; then echo "APP_ALIVE dashboard run"; else echo "APP_CRASHED"; cat shots/app.log; exit 1; fi
           screencapture -x shots/dashboard.png || true
           kill $PID; sleep 2
-          PQGUARD_TRACE=1 "$EXE" --ssh-config /tmp/pqa/config --state-dir /tmp/pqa/state2 --onboarding-advance 2 > shots/app2.log 2>&1 &
+          QGUARD_TRACE=1 "$EXE" --ssh-config /tmp/pqa/config --state-dir /tmp/pqa/state2 --onboarding-advance 2 > shots/app2.log 2>&1 &
           PID=$!
           sleep 35
           if kill -0 $PID; then echo "APP_ALIVE onboarding run"; else echo "APP_CRASHED"; cat shots/app2.log; exit 1; fi
