@@ -140,7 +140,8 @@ final class Onboarding: ObservableObject {
 
     /// Steps left for the user: setup actions, plus fixes that became ready after applying.
     var userSteps: [CheckResult] {
-        current.filter { $0.fix == .needsSetup || (($0.fix == .available) && progress[$0.id] == nil) }
+        // A fix that can't be planned already shows its reason on the Fixes step and in the menu.
+        current.filter { $0.fix == .needsSetup || ($0.fix == .available && progress[$0.id] == nil && planErrors[$0.id] == nil) }
     }
 
     func checkAgain(_ id: String) {
@@ -309,7 +310,8 @@ struct OnboardingView: View {
             .buttonStyle(.glassProminent)
             .tint(.green)
             .controlSize(.large)
-            .keyboardShortcut(.defaultAction)
+            // On the Fixes step this button applies changes, so it takes a click, not Return.
+            .keyboardShortcut(flow.step == .fixes ? nil : .defaultAction)
             .disabled(primaryDisabled)
         }
     }
@@ -374,7 +376,7 @@ struct WelcomeStep: View {
             )
             VStack(alignment: .leading, spacing: 16) {
                 Promise(icon: "magnifyingglass", title: "Find the gaps",
-                        text: "Checks SSH, curl, git and this Mac's SSH server, asking the tools themselves what they would negotiate.")
+                        text: "Checks SSH, curl, git, this Mac's SSH server, Apple's TLS setting and your browsers, asking the tools themselves what they would negotiate.")
                 Promise(icon: "doc.text.magnifyingglass", title: "Show every change first",
                         text: "You see the exact lines before anything is written. Nothing changes without your OK.")
                 Promise(icon: "arrow.uturn.backward", title: "Keep it reversible",
@@ -382,7 +384,7 @@ struct WelcomeStep: View {
                 Promise(icon: "key.slash", title: "Never send your secrets",
                         text: "Connection tests turn off every login method, so no key or password leaves this Mac.")
             }
-            Text("Context: on Dec 3, 2026, Amazon, Anthropic, Apple, Cloudflare, Google, Microsoft, OpenAI and Oracle backed U.S. guidance to move to NIST's post-quantum standards as soon as possible.")
+            Text("Context: on Dec 2, 2026, the NSA, CISA and the White House cyber office urged a faster move to post-quantum cryptography, and major tech companies publicly backed that guidance.")
                 .font(.caption).foregroundStyle(.secondary).padding(.top, 26)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -595,10 +597,7 @@ struct YourStepsStep: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            StepHeader(
-                title: "A few steps only you can do",
-                subtitle: "PQ Guard can't do these for you because they happen in your accounts. Each one takes about a minute."
-            )
+            StepHeader(title: header.title, subtitle: header.subtitle)
             VStack(spacing: 12) {
                 ForEach(flow.userSteps) { check in
                     UserStepCard(flow: flow, check: check)
@@ -607,6 +606,24 @@ struct YourStepsStep: View {
                     Label("All done here.", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                 }
             }
+        }
+    }
+}
+
+extension YourStepsStep {
+    var header: (title: String, subtitle: String) {
+        let setup = flow.userSteps.filter { $0.fix == .needsSetup }.count
+        let ready = flow.userSteps.count - setup
+        switch (setup, ready) {
+        case (0, 0):
+            return ("Nothing left for you to do", "Everything PQ Guard can check is handled.")
+        case (_, 0):
+            return ("A few steps only you can do", "These happen in your accounts, so PQ Guard can't do them for you. Each one takes about a minute.")
+        case (0, _):
+            return (ready == 1 ? "One more fix is ready" : "More fixes are ready",
+                    "These became possible after the first fixes. Review the change and apply it, or do it later from the menu.")
+        default:
+            return ("Finish up", "Some of these happen in your accounts, so only you can do them. PQ Guard can apply the rest now.")
         }
     }
 }

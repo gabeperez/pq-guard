@@ -1,0 +1,80 @@
+# `pqguard audit --json`
+
+A read-only report for scripts, MDM checks and CI. It changes nothing on the Mac and sends nothing anywhere except the network checks listed in the README's Privacy section.
+
+```sh
+pqguard audit --json            # cached network results are fine
+pqguard audit --json --fresh    # re-run the network checks
+```
+
+The CLI ships inside the app at `PQ Guard.app/Contents/Helpers/pqguard`.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | No check reported `not_pq` |
+| 2 | At least one check reported `not_pq` |
+| 1 | An error (message on stderr) |
+| 64 | Bad usage |
+
+`pqguard fix` also exits 3 when a change was rolled back because a host that connected before the change stopped connecting after it.
+
+## Output (schema version 1)
+
+```json
+{
+  "schemaVersion": 1,
+  "tool": "pqguard",
+  "version": "0.3.0",
+  "generatedAt": "2026-12-04T06:37:32Z",
+  "worst": "pq",
+  "checks": [
+    {
+      "id": "ssh-kex",
+      "title": "SSH key exchange",
+      "group": "fixWithConsent",
+      "status": "pq",
+      "summary": "…",
+      "details": ["…"],
+      "hosts": [{ "host": "github.com", "firstAlgorithm": "mlkem768x25519-sha256", "isPQ": true }],
+      "fix": "none",
+      "canUndo": true
+    }
+  ]
+}
+```
+
+Keys are sorted alphabetically in the real output. Optional keys (`fixNote`, `setup`) are left out when empty.
+
+### `status` and `worst`
+
+| Value | Meaning |
+|---|---|
+| `pq` | Uses hybrid post-quantum key exchange |
+| `ok` | Nothing to do (for example, the feature is off) |
+| `unknown` | Couldn't be determined. PQ Guard says so rather than guessing |
+| `partial` | Some paths are post-quantum, some aren't |
+| `not_pq` | Classical key exchange only |
+
+`worst` is the most serious status across all checks, in the order above.
+
+### `fix`
+
+| Value | Meaning |
+|---|---|
+| `none` | Nothing to fix, or no fix exists |
+| `available` | A user-level fix can be reviewed with `pqguard plan <id>` and applied with `pqguard fix <id>` |
+| `adminRequired` | A fix exists and asks for the admin password |
+| `needsPrerequisite` | A fix exists but needs something first (see `fixNote`) |
+| `needsSetup` | Blocked on a step only you can do outside PQ Guard (see `setup`) |
+
+### Check ids
+
+`ssh-kex`, `curl-path`, `git-https`, `remote-login`, `apple-tls`, `browsers`. New checks add new ids; existing ids are never renamed.
+
+## Compatibility
+
+Within schema version 1, fields and values are only ever added, never renamed or removed. Anything breaking bumps `schemaVersion`.
+
+"Post-quantum" here means hybrid key exchange such as ML-KEM-768 with X25519, which follows NIST guidance. It does not mean CNSA 2.0 compliance, which requires ML-KEM-1024.

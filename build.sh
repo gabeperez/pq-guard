@@ -26,12 +26,21 @@ fi
 
 [ "$DEST" = "$HOME/Applications" ] && { pkill -x PQGuard 2>/dev/null || true; }
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Helpers" "$APP/Contents/Resources"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Helpers" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 cp "$BIN_DIR/PQGuardApp" "$APP/Contents/MacOS/PQGuard"
 # Helpers/, not MacOS/: the volume is case-insensitive, so MacOS/pqguard would overwrite MacOS/PQGuard.
 cp "$BIN_DIR/pqguard" "$APP/Contents/Helpers/pqguard"
 cp Info.plist "$APP/Contents/Info.plist"
 cp AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+
+# Sparkle (auto-updates). The executable's rpath (@executable_path/../Frameworks) is set in Package.swift.
+SPARKLE_SRC="$BIN_DIR/Sparkle.framework"
+[ -d "$SPARKLE_SRC" ] || SPARKLE_SRC="$ROOT/.build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework"
+[ -d "$SPARKLE_SRC" ] || { echo "✗ Sparkle.framework not found (run swift package resolve)" >&2; exit 1; }
+SPARKLE="$APP/Contents/Frameworks/Sparkle.framework"
+ditto "$SPARKLE_SRC" "$SPARKLE"
+# The XPC services are only needed by sandboxed apps; Sparkle's docs allow removing them otherwise.
+rm -rf "$SPARKLE/Versions/B/XPCServices" "$SPARKLE/XPCServices"
 
 # A stable identity keeps login-item and notification permissions across rebuilds.
 # An ad-hoc signature would make every build a different app to macOS, so refuse it.
@@ -41,8 +50,13 @@ if [ -z "$DEVID" ]; then
     exit 1
 fi
 echo "→ signing: $DEVID"
-codesign --force --options runtime --timestamp --sign "$DEVID" "$APP/Contents/Helpers/pqguard"
-codesign --force --options runtime --timestamp --sign "$DEVID" "$APP"
+# Inside-out, no --deep, per Sparkle's code signing docs.
+sign() { codesign --force --options runtime --timestamp --sign "$DEVID" "$@"; }
+sign "$SPARKLE/Versions/B/Autoupdate"
+sign "$SPARKLE/Versions/B/Updater.app"
+sign "$SPARKLE"
+sign "$APP/Contents/Helpers/pqguard"
+sign "$APP"
 codesign --verify --strict --deep "$APP"
 codesign -d -r- "$APP" 2>&1 | grep -q cdhash && { echo "✗ designated requirement is cdhash-based" >&2; exit 1; }
 echo "✓ $APP"

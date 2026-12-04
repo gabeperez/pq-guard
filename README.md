@@ -1,7 +1,36 @@
 # PQ Guard
 
+[![CI](https://github.com/gabeperez/pq-guard/actions/workflows/ci.yml/badge.svg)](https://github.com/gabeperez/pq-guard/actions/workflows/ci.yml)
+
 A macOS menu bar app that finds where this Mac isn't using post-quantum cryptography and fixes
-it safely after you approve each change. "PQ Guard" is a working name.
+it safely after you approve each change. Free and open source.
+
+<p align="center"><img src="docs/assets/menu.png" width="380" alt="The PQ Guard menu: one fix ready for SSH key exchange, five areas protected"></p>
+
+## Install
+
+Download the latest `PQ-Guard-<version>.dmg` from [Releases](https://github.com/gabeperez/pq-guard/releases/latest),
+open it and drag PQ Guard into Applications. It needs macOS 26 or later. The app is signed with a Developer ID
+and notarized by Apple, and it updates itself (you can turn on automatic installs in Settings).
+
+On first launch a setup guide scans the Mac, shows each fix with the exact lines it would change, applies the
+ones you pick, and lists anything only you can do (like adding your SSH key on GitHub).
+
+<p align="center"><img src="docs/assets/onboarding.png" width="640" alt="The setup guide's welcome screen"></p>
+
+## What changes on your Mac
+
+Nothing until you approve it. These are the only things PQ Guard ever writes:
+
+| Fix | What it writes | Undo |
+|---|---|---|
+| SSH key exchange | One marked block at the top of `~/.ssh/config` | Restores the original byte for byte |
+| curl in Terminal | `brew install curl`, plus one marked PATH line at the end of `~/.zshrc` or `~/.bash_profile` | Removes the line |
+| Git over HTTPS | `url."git@host:".insteadOf "https://host/"` in your global git config, per host where your SSH key works | Removes those entries |
+| This Mac's SSH server | A drop-in file in `/etc/ssh/sshd_config.d/` (admin password; only if the server refuses post-quantum) | Deletes the file |
+| Apple apps and Safari | `defaults delete com.apple.network.tls AllowPQTLSFallback`, only if that switch is on in your own settings | Writes the old value back |
+
+Web browsers are report only.
 
 The first proof point is SSH. macOS ships `/etc/ssh/crypto.conf → crypto/apple.conf` with
 `KexAlgorithms ^ecdh-sha2-nistp256`, so the SSH client offers classical ECDH first even though
@@ -17,7 +46,7 @@ KexAlgorithms ^mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha5
 ```sh
 ./build.sh              # universal build, Developer ID signed, into ~/Applications/PQ Guard.app
 open ~/Applications/PQ\ Guard.app
-swift test              # 18 tests; calls the real /usr/bin/ssh (offline, except the rollback test, which uses localhost)
+swift test              # 34 tests; calls the real /usr/bin/ssh (offline, except the rollback test, which uses localhost)
 ```
 
 `build.sh` refuses to ad-hoc sign, so login-item and notification permissions survive rebuilds.
@@ -27,14 +56,24 @@ swift test              # 18 tests; calls the real /usr/bin/ssh (offline, except
 ## Releasing
 
 `release.sh` builds a signed DMG with the drag-to-Applications window, notarizes and staples both the app
-and the DMG, and prints the SHA-256 for the release notes:
+and the DMG, writes the Sparkle update feed `dist/appcast.xml`, and prints the SHA-256 for the release notes:
 
 ```sh
 xcrun notarytool store-credentials pq-guard-notary --apple-id <apple-id> --team-id <team-id>   # once
 NOTARY_PROFILE=pq-guard-notary ./release.sh     # → dist/PQ-Guard-<version>.dmg
 SKIP_NOTARIZE=1 ./release.sh                    # signed only, to check the layout
-gh release create v<version> dist/PQ-Guard-<version>.dmg
+gh release create v<version> dist/PQ-Guard-<version>.dmg dist/appcast.xml
 ```
+
+Bump `CFBundleShortVersionString` and `CFBundleVersion` in `Info.plist` first. Always upload `appcast.xml`
+with the DMG: the app checks `releases/latest/download/appcast.xml` once a day (Sparkle 2), so a release
+without it leaves existing installs on the old version.
+
+The appcast is signed with Sparkle's EdDSA key. The private key lives only in the login keychain (created
+once with Sparkle's `generate_keys`, found in `.build/artifacts/sparkle/Sparkle/bin/` after `swift build`);
+`Info.plist` holds just the public key (`SUPublicEDKey`). Never export the private key into the repo. If it
+is lost, existing installs can't verify new updates, so keep a backup (`generate_keys -x <file>`) somewhere
+safe and offline.
 
 The DMG window is laid out by `packaging/dmg_settings.py` (dmgbuild, run through `uvx`) over a background
 drawn by `packaging/make_dmg_background.swift`.
@@ -46,6 +85,8 @@ drawn by `packaging/make_dmg_background.swift`.
 | `ssh-kex` | `ssh -G` for `*` and every Host alias (including Included files). Fix: the line above, at the very top of `~/.ssh/config`, above every Host, Match and Include line. |
 | `curl-path` | Asks your login shell which `curl` a new Terminal uses, then reads `kex=` from `https://pq.cloudflareresearch.com/cdn-cgi/trace`. Fix: `brew install curl` if needed, plus a marked PATH line at the end of `~/.zshrc` (or `~/.bash_profile`). |
 | `git-https` | `git-remote-https` links Apple's `/usr/lib/libcurl`. Fix (only after `ssh-kex`, and only for hosts where your SSH key works): `url."git@host:".insteadOf "https://host/"`. |
+| `apple-tls` | Reads `AllowPQTLSFallback` in `com.apple.network.tls` (your settings, the Mac-wide plist and managed profiles). Apple's TLS stack offers X25519MLKEM768 by default since macOS 26; this switch turns that off. Fix: delete the key at user level. If a profile or the Mac-wide file sets it, PQ Guard says who controls it instead. |
+| `browsers` | Report only. Chrome, Edge and Brave below Chromium 131 are classical, as is the `PostQuantumKeyAgreementEnabled` policy set to false before 147. Firefox below 132, or with `security.tls.enable_kyber` off in `user.js`/`prefs.js`/`policies.json`. Arc shows as unknown because its version isn't the Chromium version. |
 | `remote-login` | If Remote Login is on, offers *only* PQ algorithms to localhost. Stock macOS sshd accepts them, so usually no change is needed. The admin-password fix (a drop-in in `/etc/ssh/sshd_config.d/`) is offered only if the server refuses PQ, such as under the FIPS profile. |
 
 Rules are declarative data (`Sources/PQCore/RuleSpec.swift`): algorithms, hosts, lines and paths
@@ -95,6 +136,9 @@ pqguard undo ssh-kex
 pqguard --config /tmp/copy --state-dir /tmp/st fix ssh-kex --yes --live   # rehearse on a copy
 ```
 
+`pqguard audit --json` prints a versioned report for scripts and MDM checks. The format and exit codes are
+documented in [docs/cli-json.md](docs/cli-json.md).
+
 ## Privacy
 
 No telemetry, accounts or analytics. Everything runs on your Mac. The only network connections are the
@@ -104,12 +148,14 @@ ones you can see in the app:
   that on). Every login method is off, so no key or password is sent.
 - One HTTPS request to `https://pq.cloudflareresearch.com/cdn-cgi/trace` to see which TLS group curl negotiates.
 - `brew install curl`, only if you approve the curl fix.
+- Once a day, the update check downloads `appcast.xml` from this repo's GitHub Releases (Sparkle). Turn it
+  off in Settings.
 
 ## Not built yet
 
 - Signed rule updates: the catalog is bundled and versioned, not downloaded.
 - Traffic scanner, binary scanner, keys/certificates scan, local PQ proxy. See [ROADMAP.md](ROADMAP.md).
-- Runtime monitors (Python, Node, Go, OpenSSL, browsers, VPNs), Homebrew upgrade prompts.
+- Runtime monitors (Python, Node, Go, OpenSSL, VPNs), Electron apps, Homebrew upgrade prompts.
 
 ## License
 

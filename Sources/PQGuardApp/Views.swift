@@ -147,6 +147,7 @@ struct MenuContent: View {
             HStack(spacing: 14) {
                 Button { open("onboarding") } label: { Label("Setup guide", systemImage: "sparkles") }
                 Button { open("settings") } label: { Label("Settings", systemImage: "gearshape") }
+                CheckForUpdatesButton(updates: model.updates)
                 Spacer()
                 Button("Quit") { NSApp.terminate(nil) }
             }
@@ -536,7 +537,7 @@ struct PlanView: View {
                 if model.applying { ProgressView().controlSize(.small) }
                 Button("Cancel", action: close).keyboardShortcut(.cancelAction)
                 Button(plan.requiresAdmin ? "Apply (asks for admin password)" : (plan.payload["applyLabel"] ?? "Apply")) { model.applyReviewedPlan() }
-                    .keyboardShortcut(.defaultAction)
+                    // No Return shortcut: a change to the user's files takes a deliberate click, never a stray keypress.
                     .disabled(model.applying)
             }
         }
@@ -683,6 +684,7 @@ struct SettingsView: View {
                 }
                 LabeledContent("Rules", value: "v\(model.engine.catalog.version), \(model.engine.catalog.updated)")
             }
+            UpdatesSettingsSection(updates: model.updates)
         }
         .formStyle(.grouped)
         .frame(width: 480)

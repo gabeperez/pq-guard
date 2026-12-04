@@ -8,6 +8,12 @@ public struct PQEnvironment: Sendable {
     public var stateDir: URL
     public var sshBinary = "/usr/bin/ssh"
     public var systemSSHConfig = "/etc/ssh/ssh_config"
+    /// Prefix for system paths such as /Applications and /Library. Tests point it at a temp folder.
+    public var systemRoot = URL(fileURLWithPath: "/")
+
+    public func systemPath(_ path: String) -> URL {
+        systemRoot.appendingPathComponent(path.hasPrefix("/") ? String(path.dropFirst()) : path)
+    }
 
     public var backupDir: URL { stateDir.appendingPathComponent("Backups", isDirectory: true) }
     public var tmpDir: URL { stateDir.appendingPathComponent("tmp", isDirectory: true) }

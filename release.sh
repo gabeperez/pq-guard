@@ -4,6 +4,8 @@
 #   NOTARY_PROFILE=<profile> ./release.sh       full release → dist/PQ-Guard-<version>.dmg
 #   SKIP_NOTARIZE=1 ./release.sh                signed DMG only, to check the layout
 #
+# Also writes dist/appcast.xml (Sparkle feed), signed with the EdDSA key in the login keychain.
+#
 # Create the profile once:  xcrun notarytool store-credentials <profile> --apple-id <id> --team-id <team>
 set -euo pipefail
 
@@ -46,5 +48,28 @@ notarize "$DMG" "$DMG"
 
 codesign --verify --strict "$DMG"
 [ "${SKIP_NOTARIZE:-0}" = "1" ] || spctl -a -t open --context context:primary-signature -v "$DMG"
+
+# Sparkle appcast. generate_appcast reads the version and LSMinimumSystemVersion from the app inside
+# the DMG and signs the DMG with the EdDSA private key in the login keychain (never exported).
+echo "→ appcast…"
+SPARKLE_BIN="$ROOT/.build/artifacts/sparkle/Sparkle/bin"
+BUILD="$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' Info.plist)"
+mkdir -p "$STAGE/appcast"
+rm -f dist/appcast.xml   # the feed only needs the latest release; start fresh so stale test runs don't linger
+cp "$DMG" "$STAGE/appcast/"
+"$SPARKLE_BIN/generate_appcast" \
+    --download-url-prefix "https://github.com/gabeperez/pq-guard/releases/download/v$VERSION/" \
+    --link "https://github.com/gabeperez/pq-guard" \
+    --maximum-deltas 0 \
+    -o dist/appcast.xml "$STAGE/appcast"
+for want in "sparkle:version>$BUILD<" "sparkle:shortVersionString>$VERSION<" "sparkle:minimumSystemVersion>26.0<" \
+            "releases/download/v$VERSION/$(basename "$DMG")" "sparkle:edSignature="; do
+    grep -q "$want" dist/appcast.xml || { echo "✗ appcast.xml is missing $want" >&2; exit 1; }
+done
+
 shasum -a 256 "$DMG"
 echo "✓ $DMG"
+echo "✓ dist/appcast.xml"
+echo
+echo "Publish (the app's feed URL is releases/latest/download/appcast.xml, so upload both files):"
+echo "  gh release create v$VERSION $DMG dist/appcast.xml --title \"PQ Guard $VERSION\""

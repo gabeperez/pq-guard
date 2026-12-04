@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PQ Guard: check this Mac for post-quantum gaps</title>
+  <meta name="description" content="PQ Guard is a free, open-source macOS menu bar app that finds where your Mac still uses classical key exchange, then fixes it with a preview, a backup and one-click undo.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f7f8f6" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#111513" media="(prefers-color-scheme: dark)">
+  <link rel="canonical" href="https://gabeperez.github.io/pq-guard/">
+  <link rel="stylesheet" href="style.css">
+
+  <!-- Open Graph / Twitter. og.png is 1200x630, produced separately. -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="PQ Guard">
+  <meta property="og:title" content="PQ Guard: check this Mac for post-quantum gaps">
+  <meta property="og:description" content="A free, open-source menu bar app that finds where your Mac still uses classical key exchange, and fixes it with a preview, a backup and undo.">
+  <meta property="og:url" content="https://gabeperez.github.io/pq-guard/">
+  <meta property="og:image" content="https://gabeperez.github.io/pq-guard/assets/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="PQ Guard menu bar window listing checks with post-quantum status badges">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="PQ Guard: check this Mac for post-quantum gaps">
+  <meta name="twitter:description" content="A free, open-source menu bar app that finds where your Mac still uses classical key exchange, and fixes it with a preview, a backup and undo.">
+  <meta name="twitter:image" content="https://gabeperez.github.io/pq-guard/assets/og.png">
+
+  <!--
+    ANALYTICS SLOT (intentionally empty).
+    Per the site tracking rule, a dedicated GA4 property, Google Ads tag, and Meta, X and TikTok
+    pixels would be added here, with IDs kept in this one spot. Nothing is loaded today: no IDs,
+    no scripts. If tracking is added, also update the privacy note in the footer.
+  -->
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap header-row">
+      <a class="brand" href="./" aria-label="PQ Guard home">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>PQ Guard</span>
+      </a>
+      <nav aria-label="Primary">
+        <ul class="nav-list">
+          <li><a href="#checks">What it checks</a></li>
+          <li><a href="#safety">Safety</a></li>
+          <li><a href="https://github.com/gabeperez/pq-guard">GitHub</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero wrap" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <h1 id="hero-title">Find the post-quantum gaps on your Mac, and close them safely.</h1>
+        <p class="lede">PQ Guard checks where this Mac still negotiates classical key exchange (SSH, curl, git, Apple's TLS setting, browsers and the built-in SSH server) and fixes each one only after you review the exact change.</p>
+        <div class="cta-row">
+          <a class="button primary" href="https://github.com/gabeperez/pq-guard/releases/latest">Download for macOS</a>
+          <a class="button secondary" href="https://github.com/gabeperez/pq-guard">View the source</a>
+        </div>
+        <p class="requirements">Requires macOS 26 or later. Free and open source (Apache 2.0).</p>
+      </div>
+      <figure class="shot shot-hero">
+        <img src="assets/menu.png" width="380" height="550" alt="The PQ Guard menu bar window, listing each check with a status badge such as Post-quantum or Fix ready.">
+      </figure>
+    </section>
+
+    <section id="checks" class="band" aria-labelledby="checks-title">
+      <div class="wrap">
+        <h2 id="checks-title">What it checks</h2>
+        <p class="section-lede">Each check reads your real configuration, runs a live test where it can, and tells you plainly what's post-quantum and what isn't.</p>
+        <ul class="cards">
+          <li class="card">
+            <h3>SSH key exchange</h3>
+            <p>macOS ships an SSH client that offers classical ECDH first, even though it supports <code>mlkem768x25519-sha256</code>. PQ Guard checks every host in your <code>~/.ssh/config</code> and can put the hybrid post-quantum algorithms first with one line.</p>
+          </li>
+          <li class="card">
+            <h3>curl</h3>
+            <p>Finds which <code>curl</code> a new Terminal window actually uses and asks Cloudflare's test endpoint which TLS group it negotiated. If needed, it offers a Homebrew curl and a marked PATH line.</p>
+          </li>
+          <li class="card">
+            <h3>git over HTTPS</h3>
+            <p>Git's HTTPS transport uses Apple's system libcurl, and GitHub's HTTPS endpoint currently picks classical X25519. For hosts where your SSH key already works, PQ Guard can route git over SSH instead.</p>
+          </li>
+          <li class="card">
+            <h3>Your Mac's SSH server</h3>
+            <p>If Remote Login is on, it tests whether the built-in server accepts post-quantum key exchange. Stock macOS usually does, so most Macs need no change here.</p>
+          </li>
+          <li class="card">
+            <h3>Apple apps and Safari</h3>
+            <p>Apple's TLS stack offers X25519MLKEM768 by default since macOS 26, but one setting (<code>AllowPQTLSFallback</code>) turns that off for every app that uses it. PQ Guard checks for it and can remove it from your own settings.</p>
+          </li>
+          <li class="card">
+            <h3>Web browsers</h3>
+            <p>Reports whether Chrome, Edge, Brave and Firefox are new enough to offer post-quantum TLS, and whether a policy or preference has switched it off.</p>
+          </li>
+        </ul>
+        <figure class="shot shot-wide">
+          <img src="assets/onboarding.png" width="780" height="632" loading="lazy" alt="PQ Guard's setup guide: a welcome screen listing what it checks and how it keeps changes reversible.">
+        </figure>
+      </div>
+    </section>
+
+    <section id="safety" class="wrap section" aria-labelledby="safety-title">
+      <h2 id="safety-title">How it stays safe</h2>
+      <p class="section-lede">PQ Guard edits files you depend on, so every change goes through the same steps.</p>
+      <ol class="steps">
+        <li>
+          <h3>Preview</h3>
+          <p>You see the exact diff before anything is written. Nothing changes without your approval.</p>
+        </li>
+        <li>
+          <h3>Back up</h3>
+          <p>A timestamped copy of the original file is saved, readable only by you.</p>
+        </li>
+        <li>
+          <h3>Validate</h3>
+          <p>The new SSH config is checked with <code>ssh -G</code> before it replaces the old one. If the check fails, or the file changed since you reviewed it, nothing is written.</p>
+        </li>
+        <li>
+          <h3>Undo</h3>
+          <p>One click restores the original byte for byte. If you edited the file since, only PQ Guard's marked lines are removed. If a host that connected before stops connecting after a fix, it rolls back on its own.</p>
+        </li>
+      </ol>
+
+      <div class="privacy">
+        <h3>No telemetry, no accounts</h3>
+        <p>Everything runs on your Mac. The only network connections are the ones you can see in the app:</p>
+        <ul>
+          <li>SSH key-exchange tests to <code>github.com</code>, <code>gitlab.com</code> and <code>bitbucket.org</code> (and your own SSH hosts, if you turn that on). Every login method is off, so no key or password is sent.</li>
+          <li>One HTTPS request to <code>https://pq.cloudflareresearch.com/cdn-cgi/trace</code> to see which TLS group curl negotiates.</li>
+          <li><code>brew install curl</code>, only if you approve the curl fix.</li>
+          <li>A daily update check that downloads one file from this project's GitHub Releases. You can turn it off in Settings.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="why" class="band" aria-labelledby="why-title">
+      <div class="wrap narrow">
+        <h2 id="why-title">Why now</h2>
+        <p>Traffic recorded today can be stored and decrypted later, once a large enough quantum computer exists. This is often called "harvest now, decrypt later", and it's why key exchange matters before anything else.</p>
+        <p>NIST finalized its first post-quantum standards (FIPS 203, 204 and 205) in August 2024. NIST IR 8547 deprecates quantum-vulnerable public-key algorithms after 2030 and disallows them after 2035.</p>
+        <p>Much of the software on a Mac already supports hybrid post-quantum key exchange. It often just isn't turned on, or isn't offered first. PQ Guard shows you where, and fixes what it safely can.</p>
+      </div>
+    </section>
+
+    <section class="wrap section final-cta" aria-labelledby="get-title">
+      <h2 id="get-title">Check your Mac</h2>
+      <p>Free, open source, and every change can be undone.</p>
+      <a class="button primary" href="https://github.com/gabeperez/pq-guard/releases/latest">Download for macOS</a>
+      <p class="requirements">macOS 26 or later.</p>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-row">
+      <p>PQ Guard is released under the <a href="https://github.com/gabeperez/pq-guard/blob/main/LICENSE">Apache License 2.0</a>.</p>
+      <ul class="footer-links">
+        <li><a href="https://github.com/gabeperez/pq-guard">Source on GitHub</a></li>
+        <li><a href="https://github.com/gabeperez/pq-guard/blob/main/SECURITY.md">Security policy</a></li>
+        <li><a href="https://github.com/gabeperez/pq-guard/releases">Releases</a></li>
+      </ul>
+      <p class="fine">This site uses no cookies, analytics or trackers.</p>
+    </div>
+  </footer>
+</body>
+</html>

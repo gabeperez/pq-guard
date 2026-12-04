@@ -96,7 +96,7 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
         return FixPlan(
             ruleId: spec.id,
             title: "Prefer post-quantum SSH key exchange",
-            explanation: "Adds one KexAlgorithms line at the top of ~/.ssh/config, between two marker comments so PQ Guard can find it again. The ^ puts the post-quantum hybrids first and keeps every classical algorithm behind them, so servers without post-quantum support still connect. Nothing under /etc is changed and no admin password is needed.",
+            explanation: "Adds one KexAlgorithms line at the top of ~/.ssh/config, between two marker comments so PQ Guard can find it again. The ^ puts the post-quantum hybrids first and keeps every classical algorithm behind them, so servers without post-quantum support still connect. No system files change and no admin password is needed.",
             steps: [PlanStep(kind: .editFile, title: "Edit ~/.ssh/config", path: target.path, preview: Preview.insertion(block, before: text))],
             warnings: warnings,
             requiresAdmin: false,

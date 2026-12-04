@@ -81,5 +81,5 @@ PQ Guard's opening is "this Mac, checked locally, fixed safely".
 - **FIPS 203/204/205:** final since Aug 2024.
 - **NIST IR 8547 (final, Oct 2026):** quantum-vulnerable public-key algorithms are deprecated after 2030 and disallowed after 2035.
 - **EO 14412 (June 2026):** federal high-value systems need PQ key establishment by Dec 31, 2030.
-- **Joint statement (Dec 2–3, 2026):** Amazon, Anthropic, Apple, Cloudflare, Google, Microsoft, OpenAI and Oracle backed the ONCD/NSA/CISA statement urging faster PQC adoption.
+- **Joint statements (Dec 2, 2026):** ONCD, NSA and CISA issued a joint statement ([CISA](https://www.cisa.gov/news-events/news/joint-statement-recent-advances-cryptographic-and-cybersecurity-capabilities)); NSA separately advised an immediate transition for national security systems. An industry statement backed it ([Anthropic](https://www.anthropic.com/news/joint-statement-post-quantum-cryptography), [OpenAI](https://openai.com/index/joint-statement-post-quantum-cryptography/)); the two copies list the signers differently (Anthropic's includes Meta), so don't enumerate them.
 - **EU coordinated roadmap:** start by end of 2026, high-risk systems by 2030.

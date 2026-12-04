@@ -14,6 +14,17 @@ public struct RuleSpec: Codable, Sendable {
     public var traceURL: String?
     public var pqGroups: [String]?
     public var dropInPath: String?
+    /// `defaults` domain and key, for rules that read or change a preference.
+    public var defaultsDomain: String?
+    public var defaultsKey: String?
+    /// First macOS major version where the behavior the rule checks exists.
+    public var minOSMajor: Int?
+    /// First Chromium major version that offers X25519MLKEM768 by default.
+    public var chromiumPQMajor: Int?
+    /// First Chromium major version that no longer reads the PostQuantumKeyAgreementEnabled policy.
+    public var chromiumPolicyRemovedMajor: Int?
+    /// First Firefox major version that offers ML-KEM by default.
+    public var firefoxPQMajor: Int?
 }
 
 public struct RuleCatalog: Codable, Sendable {
@@ -74,6 +85,24 @@ public struct RuleCatalog: Codable, Sendable {
             "sntrup761x25519-sha512@openssh.com"
           ],
           "dropInPath": "/etc/ssh/sshd_config.d/000-pq-guard.conf"
+        },
+        {
+          "id": "apple-tls",
+          "kind": "appleTLSFallback",
+          "title": "Apple apps and Safari",
+          "group": "fixWithConsent",
+          "defaultsDomain": "com.apple.network.tls",
+          "defaultsKey": "AllowPQTLSFallback",
+          "minOSMajor": 26
+        },
+        {
+          "id": "browsers",
+          "kind": "browserVersions",
+          "title": "Web browsers",
+          "group": "report",
+          "chromiumPQMajor": 131,
+          "chromiumPolicyRemovedMajor": 147,
+          "firefoxPQMajor": 132
         }
       ]
     }

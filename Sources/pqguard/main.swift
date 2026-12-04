@@ -20,7 +20,7 @@ Options:
   --config PATH     Use this ssh config instead of ~/.ssh/config (for testing on a copy)
   --state-dir PATH  Keep state and backups here instead of ~/Library/Application Support/PQ Guard
 
-Rules: ssh-kex, curl-path, git-https, remote-login
+Rules: ssh-kex, curl-path, git-https, remote-login, apple-tls, browsers
 """
 
 var args = Array(CommandLine.arguments.dropFirst())
@@ -55,6 +55,35 @@ func emit<T: Encodable>(_ value: T) {
     enc.outputFormatting = [.prettyPrinted, .sortedKeys]
     enc.dateEncodingStrategy = .iso8601
     print(String(decoding: try! enc.encode(value), as: UTF8.self))
+}
+
+/// `pqguard audit --json`. Documented in docs/cli-json.md; bump schemaVersion on any breaking change.
+struct AuditOutput: Encodable {
+    let schemaVersion = 1
+    let tool = "pqguard"
+    let version: String
+    let generatedAt = Date()
+    let checks: [CheckResult]
+    var worst: String { (checks.map(\.status).max() ?? .info).token }
+
+    init(_ checks: [CheckResult]) {
+        self.checks = checks
+        // The CLI lives in PQ Guard.app/Contents/Helpers, so the app's Info.plist is one level up.
+        let exe = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
+        let plist = exe.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Info.plist")
+        version = (NSDictionary(contentsOf: plist)?["CFBundleShortVersionString"] as? String) ?? "dev"
+    }
+
+    enum CodingKeys: String, CodingKey { case schemaVersion, tool, version, generatedAt, checks, worst }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(schemaVersion, forKey: .schemaVersion)
+        try c.encode(tool, forKey: .tool)
+        try c.encode(version, forKey: .version)
+        try c.encode(generatedAt, forKey: .generatedAt)
+        try c.encode(worst, forKey: .worst)
+        try c.encode(checks, forKey: .checks)
+    }
 }
 
 func icon(_ s: CheckStatus) -> String {
@@ -114,7 +143,7 @@ let rest = Array(args.dropFirst())
 switch command {
 case "audit":
     let results = engine.audit(fresh: fresh)
-    if json { emit(results) } else { results.forEach(printCheck) }
+    if json { emit(AuditOutput(results)) } else { results.forEach(printCheck) }
     exit(results.contains { $0.status == .notPQ } ? 2 : 0)
 
 case "rules":

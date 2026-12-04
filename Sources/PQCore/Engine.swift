@@ -16,6 +16,8 @@ public final class Engine: @unchecked Sendable {
             case "homebrewCurlPath": return CurlRule(spec: spec)
             case "gitInsteadOfSSH": return GitHTTPSRule(spec: spec)
             case "sshdKexDropIn": return RemoteLoginRule(spec: spec)
+            case "appleTLSFallback": return AppleTLSRule(spec: spec)
+            case "browserVersions": return BrowserRule(spec: spec)
             default: return nil  // a newer catalog than this build understands
             }
         }

@@ -11,6 +11,7 @@ final class AppModel: ObservableObject {
     let engine: Engine
     /// Launched with `--ssh-config` (test mode): edits a copy, and leaves login items and first-run state alone.
     let sandboxed: Bool
+    let updates = Updates()
 
     @Published var checks: [CheckResult] = []
     @Published var auditing = false
@@ -147,6 +148,7 @@ final class AppModel: ObservableObject {
         guard !started else { return }
         started = true
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        if !sandboxed { updates.start() }
 
         // The login item is now offered in onboarding instead of being switched on silently.
         defaults.set(true, forKey: "didFirstLaunch")

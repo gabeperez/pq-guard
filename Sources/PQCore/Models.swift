@@ -10,6 +10,32 @@ public enum CheckStatus: Int, Codable, Sendable, Comparable {
 
     public static func < (a: CheckStatus, b: CheckStatus) -> Bool { a.rawValue < b.rawValue }
 
+    /// Stable token used in JSON output. Scripts depend on these; never rename them.
+    public var token: String {
+        switch self {
+        case .pq: return "pq"
+        case .info: return "ok"
+        case .unknown: return "unknown"
+        case .warning: return "partial"
+        case .notPQ: return "not_pq"
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if let n = try? c.decode(Int.self), let s = CheckStatus(rawValue: n) { self = s; return }
+        let t = try c.decode(String.self)
+        guard let s = [CheckStatus.pq, .info, .unknown, .warning, .notPQ].first(where: { $0.token == t }) else {
+            throw DecodingError.dataCorruptedError(in: c, debugDescription: "Unknown status \(t)")
+        }
+        self = s
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        try c.encode(token)
+    }
+
     public var label: String {
         switch self {
         case .pq: return "Post-quantum"
