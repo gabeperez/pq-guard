@@ -7,6 +7,8 @@ public struct PQEnvironment: Sendable {
     /// Where state, backups and temp files live.
     public var stateDir: URL
     public var sshBinary = "/usr/bin/ssh"
+    /// The running macOS major version; tests set it so OS-gated rules behave the same on every runner.
+    public var macOSMajor = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
     public var systemSSHConfig = "/etc/ssh/ssh_config"
     /// Prefix for system paths such as /Applications and /Library. Tests point it at a temp folder.
     public var systemRoot = URL(fileURLWithPath: "/")

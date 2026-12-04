@@ -18,6 +18,7 @@ struct FakeMac {
         var env = PQEnvironment(home: home, sshConfig: home.appendingPathComponent(".ssh/config"),
                                 stateDir: root.appendingPathComponent("state"))
         env.systemRoot = root.appendingPathComponent("sys")
+        env.macOSMajor = 26  // the round-trip tests exercise the macOS 26+ path on any runner
         self.env = env
     }
 

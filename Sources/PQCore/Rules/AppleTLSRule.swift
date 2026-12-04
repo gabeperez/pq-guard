@@ -32,7 +32,7 @@ public final class AppleTLSRule: PQRule, @unchecked Sendable {
     func observe(_ ctx: RuleContext) -> Observed {
         let systemPlist = ctx.env.systemPath("/Library/Preferences/\(domain).plist")
         return Observed(
-            osMajor: ProcessInfo.processInfo.operatingSystemVersion.majorVersion,
+            osMajor: ctx.env.macOSMajor,
             user: Prefs.readUser(domain: domain, key: key),
             system: Prefs.bool(fromPlist: Prefs.plistDictionary(at: systemPlist)?[key]),
             managed: Prefs.managedBool(domain: domain, key: key, env: ctx.env),
