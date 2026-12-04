@@ -64,8 +64,8 @@ struct FakeMac {
         let first = BrowserChecks.chromium(name: "Google Chrome", version: "131.0.1", chromiumMajor: 131, policy: nil, policyDomain: "com.google.Chrome", spec: browserSpec)
         #expect(first.status == .pq)
         let unknown = BrowserChecks.chromium(name: "Arc", version: "1.89.1", chromiumMajor: nil, policy: nil, policyDomain: nil, spec: browserSpec)
-        #expect(unknown.status == .unknown)
-        #expect(unknown.lines[0].contains("unknown"))
+        #expect(unknown.status == .info)  // not checked: says so, without lowering the result
+        #expect(unknown.lines[0].contains("not checked"))
     }
 
     @Test func chromiumPolicyCountsOnlyBeforeRemoval() {
@@ -170,9 +170,26 @@ struct FakeMac {
         var asked: [String] = []
         let findings = BrowserChecks.scan(env: mac.env, spec: browserSpec) { domain in asked.append(domain); return nil }
         #expect(findings.map(\.name) == ["Google Chrome", "Brave", "Arc", "Firefox"])
-        #expect(findings.map(\.status) == [.notPQ, .notPQ, .unknown, .warning])
+        #expect(findings.map(\.status) == [.notPQ, .notPQ, .info, .warning])
         // The managed value for Chrome wins, so only Brave falls through to user preferences.
         #expect(asked == ["com.brave.Browser"])
+    }
+
+    @Test func policiesAndProfilesFromEveryPlace() throws {
+        let mac = try FakeMac()
+        try FileManager.default.createDirectory(at: mac.env.systemPath("/Applications/Browsers"), withIntermediateDirectories: true)
+        try mac.app("Browsers/Firefox.app", version: "140.0")
+        try mac.app("Google Chrome.app", version: "140.0.1.2")
+        try mac.plist(mac.env.systemPath("/Library/Preferences/com.google.Chrome.plist"), ["PostQuantumKeyAgreementEnabled": false])
+        // A profile outside Profiles/, listed only in profiles.ini.
+        let elsewhere = mac.env.home.appendingPathComponent("ff-profile")
+        try mac.write(elsewhere.appendingPathComponent("prefs.js"), Data(#"user_pref("security.tls.enable_kyber", false);"#.utf8))
+        try mac.write(mac.env.home.appendingPathComponent("Library/Application Support/Firefox/profiles.ini"),
+                      Data("[Profile0]\nName=work\nIsRelative=0\nPath=\(elsewhere.path)\n".utf8))
+        let findings = BrowserChecks.scan(env: mac.env, spec: browserSpec) { _ in nil }
+        #expect(findings.map(\.name) == ["Google Chrome", "Firefox"])
+        #expect(findings.map(\.status) == [.notPQ, .notPQ])
+        #expect(BrowserChecks.parseProfilesINI("[P]\nPath=Profiles/a\n[Q]\nIsRelative=0\nPath=/x\n").map(\.relative) == [true, false])
     }
 }
 

@@ -16,10 +16,10 @@ public final class GitHTTPSRule: PQRule, @unchecked Sendable {
         Shell.run(git, args, environment: Shell.baseEnvironment(keepAgent: agent), timeout: 20)
     }
 
-    /// True if any insteadOf rule (following [include]s) sends https://host/ to SSH, in either the
-    /// `git@host:` or the `ssh://git@host/` form.
+    /// True if any insteadOf rule (system or global config, following [include]s) sends
+    /// https://host/ to SSH, in either the `git@host:` or the `ssh://git@host/` form.
     func isRouted(_ host: String, git: String) -> Bool {
-        let r = self.git(git, ["config", "--global", "--includes", "-z", "--get-regexp", #"^url\..*\.insteadof$"#])
+        let r = self.git(git, ["config", "--includes", "-z", "--get-regexp", #"^url\..*\.insteadof$"#])
         for record in r.stdout.split(separator: "\0") {
             let parts = record.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
             guard parts.count == 2 else { continue }
@@ -166,6 +166,15 @@ public final class GitHTTPSRule: PQRule, @unchecked Sendable {
             result.details.append("\(host): \(line)")
         }
         if systemCurl == true { result.details.append("git's HTTPS uses Apple's /usr/lib/libcurl, which is classical.") }
+
+        // git can run its own SSH command with its own settings; ssh -G can't see those.
+        let sshCommand = self.git(git, ["config", "--includes", "--get", "core.sshCommand"]).stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !routed.isEmpty, !sshCommand.isEmpty, !["ssh", "/usr/bin/ssh"].contains(sshCommand) {
+            result.status = .unknown
+            result.summary = "git uses its own SSH command"
+            result.details.append("core.sshCommand is set (\(sshCommand)). Quantum Guard can't tell which key exchange it uses.")
+            return result
+        }
 
         // Going over SSH only counts if SSH to that host is post-quantum.
         let classicalSSH = routed.filter { !sshKexIsPQ(ctx, host: $0) }

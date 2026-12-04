@@ -60,16 +60,37 @@ public enum BrowserChecks {
         var name: String
         var bundle: String
         var policyDomain: String?
-        /// The bundle version is the Chromium version (Chrome, Edge, Brave). Arc's is its own.
+        /// The bundle version is the Chromium version (Chrome, Edge, Brave). Others carry their own,
+        /// and the Chromium version is read from the bundled framework instead.
         var versionIsChromium: Bool
     }
 
     static let chromiumApps = [
         ChromiumApp(name: "Google Chrome", bundle: "Google Chrome.app", policyDomain: "com.google.Chrome", versionIsChromium: true),
+        ChromiumApp(name: "Google Chrome Beta", bundle: "Google Chrome Beta.app", policyDomain: "com.google.Chrome.beta", versionIsChromium: true),
+        ChromiumApp(name: "Google Chrome Dev", bundle: "Google Chrome Dev.app", policyDomain: "com.google.Chrome.dev", versionIsChromium: true),
+        ChromiumApp(name: "Google Chrome Canary", bundle: "Google Chrome Canary.app", policyDomain: "com.google.Chrome.canary", versionIsChromium: true),
+        ChromiumApp(name: "Chromium", bundle: "Chromium.app", policyDomain: "org.chromium.Chromium", versionIsChromium: true),
         ChromiumApp(name: "Microsoft Edge", bundle: "Microsoft Edge.app", policyDomain: "com.microsoft.Edge", versionIsChromium: true),
+        ChromiumApp(name: "Microsoft Edge Beta", bundle: "Microsoft Edge Beta.app", policyDomain: "com.microsoft.Edge.Beta", versionIsChromium: true),
+        ChromiumApp(name: "Microsoft Edge Dev", bundle: "Microsoft Edge Dev.app", policyDomain: "com.microsoft.Edge.Dev", versionIsChromium: true),
+        ChromiumApp(name: "Microsoft Edge Canary", bundle: "Microsoft Edge Canary.app", policyDomain: "com.microsoft.Edge.Canary", versionIsChromium: true),
         ChromiumApp(name: "Brave", bundle: "Brave Browser.app", policyDomain: "com.brave.Browser", versionIsChromium: true),
+        ChromiumApp(name: "Brave Beta", bundle: "Brave Browser Beta.app", policyDomain: "com.brave.Browser.beta", versionIsChromium: true),
+        ChromiumApp(name: "Brave Nightly", bundle: "Brave Browser Nightly.app", policyDomain: "com.brave.Browser.nightly", versionIsChromium: true),
         ChromiumApp(name: "Arc", bundle: "Arc.app", policyDomain: nil, versionIsChromium: false),
+        ChromiumApp(name: "Vivaldi", bundle: "Vivaldi.app", policyDomain: nil, versionIsChromium: false),
+        ChromiumApp(name: "Dia", bundle: "Dia.app", policyDomain: nil, versionIsChromium: false),
+        ChromiumApp(name: "Comet", bundle: "Comet.app", policyDomain: nil, versionIsChromium: false),
+        ChromiumApp(name: "Helium", bundle: "Helium.app", policyDomain: nil, versionIsChromium: false),
     ]
+
+    /// Installed browsers whose post-quantum support Quantum Guard can't read from the bundle.
+    static let uncheckedApps = [("Opera", "Opera.app"), ("DuckDuckGo", "DuckDuckGo.app"), ("Orion", "Orion.app"),
+                                ("Zen", "Zen.app"), ("LibreWolf", "LibreWolf.app"), ("Floorp", "Floorp.app"), ("Waterfox", "Waterfox.app")]
+
+    /// Firefox builds that share Firefox's version scheme, prefs and profile folder.
+    static let firefoxBundles = ["Firefox.app", "Firefox Developer Edition.app", "Firefox Nightly.app"]
 
     /// Firefox prefs that turn ML-KEM off, and what each one covers.
     static let firefoxPrefs: [(key: String, what: String, status: CheckStatus)] = [
@@ -99,8 +120,8 @@ public enum BrowserChecks {
         let label = version.map { "\(name) \($0)" } ?? name
 
         guard let m = chromiumMajor else {
-            return BrowserFinding(name: name, status: .unknown,
-                                  lines: ["\(label): Chromium version unknown. Can't tell if it offers post-quantum TLS."],
+            return BrowserFinding(name: name, status: .info,
+                                  lines: ["\(label): not checked (Chromium version unknown)."],
                                   advice: nil)
         }
         if m >= 124 && m < pqMajor {
@@ -175,7 +196,7 @@ public enum BrowserChecks {
         var r = CheckResult(id: spec.id, title: spec.title, group: spec.group, status: .info, summary: "")
         guard !findings.isEmpty else {
             r.summary = "No supported browsers found"
-            r.details = ["Looked for Chrome, Edge, Brave, Arc and Firefox in /Applications and ~/Applications."]
+            r.details = ["Looked for Chromium-based browsers and Firefox in /Applications and ~/Applications."]
             return r
         }
         r.status = findings.map(\.status).max() ?? .unknown
@@ -183,7 +204,13 @@ public enum BrowserChecks {
         let names = { (s: CheckStatus) in findings.filter { $0.status == s }.map(\.name).joined(separator: ", ") }
         switch r.status {
         case .pq, .info:
-            r.summary = findings.count == 1 ? "\(findings[0].name) offers post-quantum TLS" : "All \(findings.count) browsers offer post-quantum TLS"
+            let checked = findings.filter { $0.status == .pq }
+            if checked.isEmpty {
+                r.summary = "Couldn't check \(names(.info))"
+            } else {
+                r.summary = checked.count == 1 ? "\(checked[0].name) offers post-quantum TLS" : "All \(checked.count) checked browsers offer post-quantum TLS"
+                if checked.count < findings.count { r.summary += ". Not checked: \(names(.info))" }
+            }
         case .unknown:
             r.summary = "Couldn't tell for \(names(.unknown))"
         case .warning:
@@ -218,6 +245,19 @@ public enum BrowserChecks {
 
     /// Boolean prefs from a policies.json `Preferences` policy, in either the
     /// `"pref": false` form or the `"pref": {"Value": false, "Status": "locked"}` form.
+    static func managedFirefoxPolicy(env: PQEnvironment) -> [String: Bool] {
+        for url in Prefs.managedPlistURLs(domain: "org.mozilla.firefox", env: env) {
+            guard let dict = Prefs.plistDictionary(at: url), let prefs = dict["Preferences"] as? [String: Any] else { continue }
+            var out: [String: Bool] = [:]
+            for (key, raw) in prefs {
+                let value = (raw as? [String: Any])?["Value"] ?? raw
+                if let b = Prefs.bool(fromPlist: value) { out[key] = b }
+            }
+            return out
+        }
+        return [:]
+    }
+
     public static func parsePoliciesJSON(_ data: Data) -> [String: Bool] {
         guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let policies = root["policies"] as? [String: Any],
@@ -230,12 +270,47 @@ public enum BrowserChecks {
         return out
     }
 
+    /// `Path=` entries of profiles.ini sections, with whether each is relative to the Firefox folder.
+    public static func parseProfilesINI(_ text: String) -> [(path: String, relative: Bool)] {
+        var out: [(String, Bool)] = []
+        var path: String?
+        var relative = true
+        func flush() { if let p = path, !p.isEmpty { out.append((p, relative)) }; path = nil; relative = true }
+        for raw in text.lineList {
+            let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if line.hasPrefix("[") { flush(); continue }
+            if line.hasPrefix("Path=") { path = String(line.dropFirst(5)) }
+            if line.hasPrefix("IsRelative=") { relative = line.dropFirst(11) != "0" }
+        }
+        flush()
+        return out
+    }
+
     // MARK: Reading the machine
 
+    /// In /Applications or ~/Applications, or one folder down (for example /Applications/Browsers).
     static func findApp(_ bundle: String, env: PQEnvironment) -> URL? {
-        let candidates = [env.systemPath("/Applications").appendingPathComponent(bundle),
-                          env.home.appendingPathComponent("Applications").appendingPathComponent(bundle)]
-        return candidates.first { FileManager.default.fileExists(atPath: $0.appendingPathComponent("Contents/Info.plist").path) }
+        let fm = FileManager.default
+        for root in [env.systemPath("/Applications"), env.home.appendingPathComponent("Applications")] {
+            var candidates = [root.appendingPathComponent(bundle)]
+            for sub in ((try? fm.contentsOfDirectory(atPath: root.path)) ?? []).sorted() where !sub.hasSuffix(".app") && !sub.hasPrefix(".") {
+                candidates.append(root.appendingPathComponent(sub).appendingPathComponent(bundle))
+            }
+            if let hit = candidates.first(where: { fm.fileExists(atPath: $0.appendingPathComponent("Contents/Info.plist").path) }) { return hit }
+        }
+        return nil
+    }
+
+    /// The Chromium version of the framework inside the bundle (four-part, major 50 or above).
+    static func frameworkChromiumMajor(_ app: URL) -> Int? {
+        let fm = FileManager.default
+        let frameworks = app.appendingPathComponent("Contents/Frameworks")
+        for fw in ((try? fm.contentsOfDirectory(atPath: frameworks.path)) ?? []) where fw.hasSuffix(".framework") {
+            let versions = ((try? fm.contentsOfDirectory(atPath: frameworks.appendingPathComponent(fw).appendingPathComponent("Versions").path)) ?? [])
+            let majors = versions.filter { $0.split(separator: ".").count == 4 }.compactMap(chromiumMajor(fromBundleVersion:))
+            if let m = majors.max() { return m }
+        }
+        return nil
     }
 
     static func bundleVersion(_ app: URL) -> String? {
@@ -246,14 +321,25 @@ public enum BrowserChecks {
         if let managed = Prefs.managedBool(domain: domain, key: chromiumPolicyKey, env: env) {
             return ChromiumPolicy(enabled: managed, managed: true)
         }
-        return userPolicy(domain).map { ChromiumPolicy(enabled: $0, managed: false) }
+        if let user = userPolicy(domain) { return ChromiumPolicy(enabled: user, managed: false) }
+        // Mac-wide preferences (an admin's file), which Chrome also reads.
+        let macWide = env.systemPath("/Library/Preferences").appendingPathComponent("\(domain).plist")
+        return Prefs.bool(fromPlist: Prefs.plistDictionary(at: macWide)?[chromiumPolicyKey]).map { ChromiumPolicy(enabled: $0, managed: true) }
     }
 
+    /// Every profile folder: the ones under Profiles/ plus any profiles.ini points elsewhere.
     static func firefoxProfiles(env: PQEnvironment) -> [FirefoxProfile] {
-        let dir = env.home.appendingPathComponent("Library/Application Support/Firefox/Profiles")
-        let names = ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).sorted()
-        return names.compactMap { name in
-            let profile = dir.appendingPathComponent(name)
+        let root = env.home.appendingPathComponent("Library/Application Support/Firefox")
+        let dir = root.appendingPathComponent("Profiles")
+        var folders = ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).sorted().map { dir.appendingPathComponent($0) }
+        if let ini = FileManager.default.contents(atPath: root.appendingPathComponent("profiles.ini").path) {
+            for path in parseProfilesINI(String(decoding: ini, as: UTF8.self)) {
+                let url = path.relative ? root.appendingPathComponent(path.path) : URL(fileURLWithPath: path.path)
+                if !folders.contains(where: { $0.standardizedFileURL == url.standardizedFileURL }) { folders.append(url) }
+            }
+        }
+        return folders.compactMap { profile in
+            let name = profile.lastPathComponent
             var isDir: ObjCBool = false
             guard FileManager.default.fileExists(atPath: profile.path, isDirectory: &isDir), isDir.boolValue else { return nil }
             let read = { (file: String) in
@@ -271,15 +357,27 @@ public enum BrowserChecks {
         for app in chromiumApps {
             guard let url = findApp(app.bundle, env: env) else { continue }
             let version = bundleVersion(url)
-            let major = app.versionIsChromium ? version.flatMap(chromiumMajor(fromBundleVersion:)) : nil
+            let major = app.versionIsChromium ? version.flatMap(chromiumMajor(fromBundleVersion:)) : frameworkChromiumMajor(url)
             let policy = app.policyDomain.flatMap { chromiumPolicy(domain: $0, env: env, userPolicy: userPolicy) }
             findings.append(chromium(name: app.name, version: version, chromiumMajor: major, policy: policy,
                                      policyDomain: app.policyDomain, spec: spec))
         }
-        if let url = findApp("Firefox.app", env: env) {
+        for bundle in firefoxBundles {
+            guard let url = findApp(bundle, env: env) else { continue }
             let policiesFile = url.appendingPathComponent("Contents/Resources/distribution/policies.json")
-            let policy = FileManager.default.contents(atPath: policiesFile.path).map(parsePoliciesJSON) ?? [:]
-            findings.append(firefox(version: bundleVersion(url), profiles: firefoxProfiles(env: env), policy: policy, spec: spec))
+            var policy = FileManager.default.contents(atPath: policiesFile.path).map(parsePoliciesJSON) ?? [:]
+            // A configuration profile can set the same Preferences policy.
+            for (k, v) in managedFirefoxPolicy(env: env) { policy[k] = v }
+            var finding = firefox(version: bundleVersion(url), profiles: firefoxProfiles(env: env), policy: policy, spec: spec)
+            if bundle != "Firefox.app" {
+                let name = String(bundle.dropLast(4))
+                finding.name = name
+                finding.lines = finding.lines.map { $0.replacingOccurrences(of: "Firefox ", with: "\(name) ", options: .anchored) }
+            }
+            findings.append(finding)
+        }
+        for (name, bundle) in uncheckedApps where findApp(bundle, env: env) != nil {
+            findings.append(BrowserFinding(name: name, status: .info, lines: ["\(name): not checked."], advice: nil))
         }
         return findings
     }
