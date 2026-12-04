@@ -1,0 +1,62 @@
+name: macOS 15 smoke test
+
+on:
+  push:
+    branches: [macos15]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    # A real macOS 15 machine. Builds with the Xcode 26 SDK, runs on Sequoia.
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pick the newest Xcode
+        run: |
+          ls -d /Applications/Xcode*.app
+          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          [ -n "$X" ] || { echo "No Xcode 26 on this image"; exit 1; }
+          echo "DEVELOPER_DIR=$X/Contents/Developer" >> "$GITHUB_ENV"
+
+      - name: System
+        run: sw_vers; xcodebuild -version; ssh -V; echo "--- ssh -Q kex"; ssh -Q kex
+
+      - name: Build and test
+        run: swift build && swift test --no-parallel
+
+      - name: CLI on this Mac's OpenSSH
+        run: |
+          set -x
+          mkdir -p /tmp/pq && printf 'KexAlgorithms curve25519-sha256\n\nHost example\n    HostName 192.0.2.10\n' > /tmp/pq/config
+          .build/debug/pqguard --config /tmp/pq/config --state-dir /tmp/pq/state audit || true
+          .build/debug/pqguard --config /tmp/pq/config --state-dir /tmp/pq/state plan ssh-kex || true
+          .build/debug/pqguard --config /tmp/pq/config --state-dir /tmp/pq/state fix ssh-kex --yes || true
+          cat /tmp/pq/config
+          ssh -F /tmp/pq/config -G example | grep -i '^kexalgorithms'
+          .build/debug/pqguard --config /tmp/pq/config --state-dir /tmp/pq/state undo ssh-kex
+          cat /tmp/pq/config
+
+      - name: Launch the app and screenshot
+        run: |
+          mkdir -p shots /tmp/pqa
+          cp /tmp/pq/config /tmp/pqa/config
+          .build/debug/PQGuardApp --ssh-config /tmp/pqa/config --state-dir /tmp/pqa/state --dashboard > shots/app.log 2>&1 &
+          PID=$!
+          sleep 20
+          kill -0 $PID && echo "App still running after 20s"
+          screencapture -x shots/screen.png || true
+          .build/debug/PQGuardApp --ssh-config /tmp/pqa/config --state-dir /tmp/pqa/state2 --onboarding-advance 2 > shots/app2.log 2>&1 &
+          sleep 30
+          screencapture -x shots/onboarding.png || true
+          kill $PID $! 2>/dev/null || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos15-smoke
+          path: shots/
