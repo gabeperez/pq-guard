@@ -145,6 +145,9 @@ Host other
         #expect(!SSHConfigText.hasUnnamedKexPin("Match final all\n    KexAlgorithms a\n"))
         #expect(!SSHConfigText.hasUnnamedKexPin("Match host foo,bar\n    KexAlgorithms a\n"))
         #expect(!SSHConfigText.hasUnnamedKexPin("Host foo\n    Include x.conf\n"))
+        #expect(SSHConfigText.hasUnnamedKexPin("Host a !*.corp *\n    KexAlgorithms a\n"))
+        #expect(SSHConfigText.hasUnnamedKexPin("Host *.corp\n    KexAlgorithms a\n"))
+        #expect(!SSHConfigText.hasUnnamedKexPin("Host *\n    KexAlgorithms a\n"))
     }
 
     @Test func aUserWideLinePlusAnUnlistablePinIsRefused() throws {

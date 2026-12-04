@@ -245,8 +245,9 @@ public enum SSHConfigText {
             if d.keyword == "host" || d.keyword == "match" { current = d; continue }
             guard let block = current, d.keyword == "include" || d.keyword == "kexalgorithms" else { continue }
             if block.keyword == "host" {
-                // An Include under a wildcard Host block applies its lines to hosts that can't be listed.
-                if d.keyword == "include", block.args.contains(where: { !isConcreteAlias($0) }) { return true }
+                // A wildcard Host block (other than a plain `Host *`) reaches hosts that can't be listed,
+                // through an Include or its own KexAlgorithms line (e.g. `Host * !*.corp` leaves *.corp out).
+                if block.args != ["*"], block.args.contains(where: { !isConcreteAlias($0) }) { return true }
             } else if !matchCriteriaAreNamed(block.args) {
                 return true  // KexAlgorithms or an Include under a Match that names no concrete hosts
             }

@@ -207,7 +207,7 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
         let (pinned, includedSetsKex) = try pinnedHosts(ctx, text: text)
         let texts = [text] + ctx.inspector.includedTexts(text)
         if texts.contains(where: SSHConfigText.hasUnnamedKexPin) {
-            throw PQError.notApplicable("Your SSH config sets KexAlgorithms for every host and also pins some hosts in a way Quantum Guard can't list (a wildcard, negated, exec, user or tag Match, or an Include inside a Host block). Edit ~/.ssh/config by hand.")
+            throw PQError.notApplicable("Your SSH config sets KexAlgorithms for every host and also pins some hosts in a way Quantum Guard can't list (a wildcard or negated Host or Match, an exec, user or tag Match, or an Include inside one). Edit ~/.ssh/config by hand.")
         }
         let top = try directive { SSHConfigText.insert(block: [$0], into: text) }
         var exempt = pinned.hosts
