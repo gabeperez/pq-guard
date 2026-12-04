@@ -74,6 +74,7 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
 
         let blockPresent = SSHConfigText.containsBlock(text)
         if result.canUndo && !blockPresent {
+            result.canUndo = false  // nothing left to undo
             result.fixNote = "Quantum Guard's lines were removed from ~/.ssh/config by hand. Quantum Guard won't re-add them on its own."
         }
         if result.status != .pq && !blockPresent && usableDirective(ctx) == nil {
@@ -93,8 +94,13 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
         // A full plan runs ssh -G per host (and any Match exec each time), so its answer is reused
         // while the config and the files it includes are unchanged.
         let text = SafeFile.read(ctx.env.sshConfig).map { String(decoding: $0, as: UTF8.self) } ?? ""
-        let key = SafeFile.sha256(Data(([ctx.env.sshConfig.path, text] + ctx.inspector.includedTexts(text)).joined(separator: "\u{0}").utf8))
-        if let hit = Self.blockerCache.withLock({ $0[key] }) { return hit.value }
+        let system = (["/etc/ssh/ssh_config", "/etc/ssh/crypto.conf"] + Self.systemDropIns()).map { path in
+            path + ":" + (FileManager.default.contents(atPath: path).map { SafeFile.sha256($0) } ?? "-")
+        }
+        let sshBinary = (try? FileManager.default.attributesOfItem(atPath: "/usr/bin/ssh"))?[.modificationDate].map { "\($0)" } ?? "-"
+        let key = SafeFile.sha256(Data(([ctx.env.sshConfig.path, text, sshBinary] + system + ctx.inspector.includedTexts(text)).joined(separator: "\u{0}").utf8))
+        // A refusal can come from a one-off failure (an ssh -G timeout), so it's only reused briefly.
+        if let hit = Self.blockerCache.withLock({ $0[key] }), hit.value == nil || Date().timeIntervalSince(hit.at) < 600 { return hit.value }
         let answer: String?
         do {
             _ = try plan(ctx)
@@ -102,11 +108,16 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
         } catch {
             answer = error.localizedDescription.replacingOccurrences(of: " Nothing was changed.", with: "")
         }
-        Self.blockerCache.withLock { $0 = [key: Cached(value: answer)] }
+        Self.blockerCache.withLock { $0 = [key: Cached(value: answer, at: Date())] }
         return answer
     }
 
-    struct Cached: Sendable { var value: String? }
+    static func systemDropIns() -> [String] {
+        let dir = "/etc/ssh/ssh_config.d"
+        return ((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []).sorted().map { dir + "/" + $0 }
+    }
+
+    struct Cached: Sendable { var value: String?; var at: Date }
     static let blockerCache = Mutex<[String: Cached]>([:])
 
     /// Hosts with their own KexAlgorithms line, in the config and the files it includes.
@@ -176,11 +187,11 @@ public final class SSHKexRule: PQRule, @unchecked Sendable {
             FixPlan(
                 ruleId: spec.id,
                 title: "Prefer post-quantum SSH key exchange",
-                explanation: "Adds one KexAlgorithms line \(atEnd ? "at the end" : "at the top") of ~/.ssh/config, between two marker comments. "
-                    + (atEnd ? "Hosts you've already set keep their own settings. " : "")
-                    + (explicit ? "It lists the methods you allow now, with post-quantum first, so older servers still connect. "
-                                : "The ^ puts post-quantum algorithms first and keeps the classical ones as fallback, so older servers still connect. ")
-                    + "No system files change. No admin password needed.",
+                explanation: "Adds a marked block \(atEnd ? "at the end" : "at the top") of ~/.ssh/config. "
+                    + (atEnd ? "Hosts you've already set keep their settings. " : "")
+                    + (explicit ? "It lists the methods you allow now, post-quantum first, so older servers still connect. "
+                                : "Post-quantum goes first. Classical stays as a fallback, so older servers still connect. ")
+                    + "No admin password needed.",
                 steps: [PlanStep(kind: .editFile, title: "Edit ~/.ssh/config", path: target.path,
                                  preview: atEnd ? Preview.append(block, after: text) : Preview.insertion(block, before: text))],
                 warnings: warnings + extra + (explicit ? [explicitWarning] : []),

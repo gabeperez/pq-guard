@@ -83,9 +83,7 @@ struct UpdatesSettingsSection: View {
                 .disabled(!updates.started || !updates.checkDaily)
             Text("Checks download one small file from this project's GitHub Releases. With automatic installs off, Quantum Guard asks first.")
                 .font(.caption).foregroundStyle(.secondary)
-            LabeledContent("") {
-                Button("Check for Updates…") { updates.checkForUpdates() }.disabled(!updates.canCheck)
-            }
+            Button("Check for Updates…") { updates.checkForUpdates() }.disabled(!updates.canCheck)
         }
     }
 }

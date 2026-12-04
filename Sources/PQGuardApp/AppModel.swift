@@ -51,7 +51,17 @@ final class AppModel: ObservableObject {
     /// Rules the user just undid: their next status drop is expected, not a regression.
     private var expectedDrops: [String: Date] = [:]  // rule id -> when its undo happened
     /// One change at a time across the review window, auto-apply, Undo and onboarding.
-    @Published var changing = false
+    @Published var changing = false {
+        didSet {
+            guard changing != oldValue else { return }
+            if changing { changeBegan = Date() }
+            else if let began = changeBegan { changeSpans = Array((changeSpans + [began...Date()]).suffix(8)); changeBegan = nil }
+        }
+    }
+    /// When changes ran, so a scan that overlapped one (and saw a half-done or rolled-back state) isn't
+    /// used for regression alerts or saved as the last known status.
+    private var changeBegan: Date?
+    private var changeSpans: [ClosedRange<Date>] = []
     /// Notifications need a real app bundle; a bare debug binary crashes when it asks.
     let canNotify = Bundle.main.bundleIdentifier != nil
 
@@ -235,6 +245,14 @@ final class AppModel: ObservableObject {
         }
         // Compare with the last statuses we saw, persisted so regressions across an OS update are caught.
         let previous = defaults.dictionary(forKey: "lastStatuses") as? [String: Int] ?? [:]
+        let overlappedChange = changeBegan != nil || changeSpans.contains { $0.upperBound >= startedAt }
+        if overlappedChange {
+            checks = results
+            lastChecked = Date()
+            resultsStartedAt = startedAt
+            runQueuedRefreshOrAutoApply()
+            return
+        }
         for check in results {
             if let since = expectedDrops[check.id] {
                 // An audit that started before the undo still shows the old status; wait for the drop.
@@ -386,7 +404,7 @@ final class AppModel: ObservableObject {
         // Never before onboarding is finished: the user hasn't seen or approved anything yet.
         guard autoApply, !autoApplyPausedThisSession, !applying, !changing, defaults.bool(forKey: "didOnboard"), !sandboxed,
               let ssh = checks.first(where: { $0.id == "ssh-kex" }),
-              ssh.fix == .available, !ssh.canUndo, !isAutoApplySuppressed("ssh-kex"),
+              ssh.fix == .available, !ssh.canUndo, engine.state.record("ssh-kex") == nil, !isAutoApplySuppressed("ssh-kex"),
               !engine.wasEverApplied("ssh-kex")  // covers an undo done with the CLI
         else { return }
         changing = true

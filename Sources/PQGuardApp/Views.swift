@@ -137,6 +137,7 @@ struct MenuContent: View {
                     Text(message).font(.caption).fixedSize(horizontal: false, vertical: true)
                     Spacer()
                     Button { model.message = nil } label: { Image(systemName: "xmark") }.buttonStyle(.borderless)
+                        .help("Dismiss").accessibilityLabel("Dismiss message")
                 }
                 .padding(.horizontal, 16).padding(.top, 12)
             }
@@ -179,7 +180,7 @@ struct MenuWindowFitter: NSViewRepresentable {
         }
         func fit() {
             // Only the menu bar panel; normal windows size themselves (.windowResizability(.contentSize)).
-            guard let window, window.styleMask.contains(.borderless) || window is NSPanel,
+            guard let window, window is NSPanel,
                   let content = window.contentView else { return }
             let height = bounds.height
             guard height > 0, abs(content.frame.height - height) > 0.5 else { return }
@@ -241,7 +242,7 @@ struct SummaryHeader: View {
                     ProgressView().controlSize(.small)
                 } else {
                     Button { model.refresh(fresh: true) } label: { Image(systemName: "arrow.clockwise") }
-                        .buttonStyle(.borderless).help("Check again")
+                        .buttonStyle(.borderless).help("Check again").accessibilityLabel("Check again")
                 }
             }
 
@@ -453,6 +454,7 @@ struct LiveTestSection: View {
                         } label: {
                             Image(systemName: "ellipsis.circle")
                         }
+                        .accessibilityLabel("Options for this host")
                         .menuStyle(.borderlessButton)
                         .menuIndicator(.hidden)
                         .fixedSize()
@@ -474,6 +476,7 @@ struct ProbeLine<Trailing: View>: View {
     let probe: ProbeResult
     @ViewBuilder var trailing: () -> Trailing
     @State private var hovering = false
+    @Environment(\.accessibilityEnabled) private var accessibilityEnabled
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: probe.symbol)
@@ -482,7 +485,7 @@ struct ProbeLine<Trailing: View>: View {
             Spacer()
             Text(probe.label)
                 .font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-            trailing().opacity(hovering ? 1 : 0)
+            trailing().opacity(hovering || accessibilityEnabled ? 1 : 0)
         }
         .contentShape(Rectangle())
         .onHover { hovering = $0 }

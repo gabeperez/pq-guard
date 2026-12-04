@@ -34,6 +34,7 @@ final class Onboarding: ObservableObject {
     @Published var planErrors: [String: String] = [:]
     @Published var preparing = false
     @Published var selected: Set<String> = []
+    @Published var testedHosts: [String] = []
     @Published var progress: [String: Progress] = [:]
     @Published var applying = false
     @Published var checkingAgain: Set<String> = []
@@ -122,6 +123,7 @@ final class Onboarding: ObservableObject {
         let plans = plans
         let live = app.liveTestOnFix
         let hidden = Set(app.hiddenHosts)
+        testedHosts = order.contains("ssh-kex") && live ? engine.liveHosts(includeMine: false).filter { !hidden.contains($0) } : []
         Task.detached {
             for id in order {
                 await MainActor.run { self.progress[id] = .running }
@@ -548,7 +550,7 @@ struct FixChoice: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 12) {
-                Toggle("", isOn: isOn).toggleStyle(.checkbox).labelsHidden()
+                Toggle(flow.plans[check.id]?.title ?? check.title, isOn: isOn).toggleStyle(.checkbox).labelsHidden()
                     .disabled(flow.plans[check.id] == nil).padding(.top, 2)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(flow.plans[check.id]?.title ?? check.title).fontWeight(.semibold)
@@ -595,7 +597,7 @@ struct ApplyStep: View {
             StepHeader(
                 title: flow.applying ? "Applying…" : flow.applyHeader,
                 subtitle: flow.applying
-                    ? "Each change is backed up, checked, then saved. SSH is tested against github.com, gitlab.com and bitbucket.org before and after."
+                    ? "Each change is backed up, checked, then saved." + (flow.testedHosts.isEmpty ? "" : " SSH is tested against \(ListFormatter.localizedString(byJoining: flow.testedHosts)) before and after.")
                     : "Here's what changed. Undo any item from the menu."
             )
             VStack(spacing: 10) {
@@ -760,7 +762,7 @@ struct ProtectStep: View {
             VStack(spacing: 0) {
                 SettingRow(title: "Open Quantum Guard at login",
                            detail: "Re-checks at login, on wake, after macOS updates, every 6 hours, and when ~/.ssh or /etc/ssh changes.") {
-                    Toggle("", isOn: Binding(get: { app.launchAtLogin }, set: { app.setLaunchAtLogin($0) }))
+                    Toggle("Open Quantum Guard at login", isOn: Binding(get: { app.launchAtLogin }, set: { app.setLaunchAtLogin($0) }))
                         .toggleStyle(.switch).labelsHidden().disabled(app.sandboxed)
                 }
                 Divider()
@@ -777,7 +779,7 @@ struct ProtectStep: View {
                 Divider()
                 SettingRow(title: "Fix SSH automatically",
                            detail: "If SSH stops preferring post-quantum, applies the fix. Never one you skipped, undid or removed.") {
-                    Toggle("", isOn: $app.autoApply).toggleStyle(.switch).labelsHidden()
+                    Toggle("Fix SSH automatically", isOn: $app.autoApply).toggleStyle(.switch).labelsHidden()
                 }
             }
             .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
