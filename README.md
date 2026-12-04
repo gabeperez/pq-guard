@@ -21,7 +21,7 @@ Nothing until you approve it. These are the only things Quantum Guard ever write
 
 | Fix | What it writes | Undo |
 |---|---|---|
-| SSH key exchange | One marked block at the top of `~/.ssh/config` | Restores the original byte for byte |
+| SSH key exchange | One marked block in `~/.ssh/config` | Restores the original byte for byte |
 | curl in Terminal | `brew install curl`, plus one marked PATH line at the end of `~/.zshrc` or `~/.bash_profile` | Removes the line |
 | Git over HTTPS | `url."git@host:".insteadOf "https://host/"` in your global git config, per host where your SSH key works | Removes those entries |
 | This Mac's SSH server | A drop-in file in `/etc/ssh/sshd_config.d/` (admin password; only if the server refuses post-quantum) | Deletes the file |
@@ -30,7 +30,7 @@ Nothing until you approve it. These are the only things Quantum Guard ever write
 Web browsers are report only.
 
 Example: macOS's SSH offers classical ECDH first (`/etc/ssh/crypto.conf`), though it supports
-`mlkem768x25519-sha256`. Quantum Guard adds one line at the top of `~/.ssh/config`:
+`mlkem768x25519-sha256`. Quantum Guard adds one line at the end of `~/.ssh/config`:
 
 ```
 KexAlgorithms ^mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com
@@ -77,7 +77,7 @@ drawn by `packaging/make_dmg_background.swift`.
 
 | Rule | What it does |
 |---|---|
-| `ssh-kex` | `ssh -G` for `*` and every Host alias (including Included files). Fix: the line above, at the very top of `~/.ssh/config`, above every Host, Match and Include line. |
+| `ssh-kex` | `ssh -G` for `*` and every Host alias (including Included files). Fix: the line above, at the end of `~/.ssh/config`. ssh uses the first value it reads, so hosts you've already set keep their own. If your config sets one list for every host, the line goes at the top instead. |
 | `curl-path` | Asks your login shell which `curl` a new Terminal uses, then reads `kex=` from `https://pq.cloudflareresearch.com/cdn-cgi/trace`. Fix: `brew install curl` if needed, plus a marked PATH line at the end of `~/.zshrc` (or `~/.bash_profile`). |
 | `git-https` | `git-remote-https` links Apple's `/usr/lib/libcurl`. Fix (only after `ssh-kex`, and only for hosts where your SSH key works): `url."git@host:".insteadOf "https://host/"`. |
 | `apple-tls` | Reads `AllowPQTLSFallback` in `com.apple.network.tls` (your settings, the Mac-wide plist and managed profiles). Apple's TLS stack offers X25519MLKEM768 by default since macOS 26; this switch lets connections fall back to classical TLS. Fix: delete the key at user level. If a profile or the Mac-wide file sets it, Quantum Guard says who controls it instead. |
