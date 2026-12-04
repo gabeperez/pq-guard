@@ -47,6 +47,24 @@ public enum SafeFile {
         return FileManager.default.contents(atPath: target.path)
     }
 
+    /// Backups hold full copies of dotfiles, which may contain secrets the user later removes, so
+    /// only the newest `keep` per label survive. Backups an Undo record still needs are never deleted.
+    public static func pruneBackups(in dir: URL, keep: Int = 10, protecting: Set<String>) {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: dir.path) else { return }
+        var byLabel: [String: [String]] = [:]
+        for name in names where name.hasSuffix(".bak") {
+            guard let r = name.range(of: #"-\d{8}-\d{6}"#, options: .regularExpression) else { continue }
+            byLabel[String(name[..<r.lowerBound]), default: []].append(name)
+        }
+        for (_, files) in byLabel {
+            for name in files.sorted(by: >).dropFirst(keep) {
+                let url = dir.appendingPathComponent(name)
+                guard !protecting.contains(url.standardizedFileURL.path) else { continue }
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
+    }
+
     public static func backup(_ data: Data, label: String, into dir: URL) throws -> URL {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let stamp = Self.stamp()

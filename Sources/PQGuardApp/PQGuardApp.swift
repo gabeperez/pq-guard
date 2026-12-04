@@ -52,7 +52,7 @@ struct MenuBarLabel: View {
     var body: some View {
         Image(nsImage: statusImage(model.level))
             .task {
-                let args = CommandLine.arguments
+                let args = LaunchArgs.all
                 if model.needsOnboarding {
                     openWindow(id: "onboarding")
                     NSApp.activate(ignoringOtherApps: true)

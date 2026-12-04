@@ -14,6 +14,9 @@ public struct SSHInspector: Sendable {
         if config.standardizedFileURL.path == env.defaultSSHConfig.standardizedFileURL.path {
             return body([])
         }
+        guard !config.path.contains(where: { $0 == "\"" || $0.isNewline }) else {
+            return body(["-F", "/nonexistent/quantum-guard-refused-path"])  // ssh fails, so nothing is trusted
+        }
         try? env.ensureDirectories()
         let wrapper = env.tmpDir.appendingPathComponent("wrapper-\(UUID().uuidString.prefix(8)).conf")
         let text = "Include \"\(config.path)\"\nInclude \(env.systemSSHConfig)\n"

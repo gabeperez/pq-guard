@@ -55,7 +55,7 @@ final class AppModel: ObservableObject {
     let canNotify = Bundle.main.bundleIdentifier != nil
 
     init() {
-        let args = CommandLine.arguments
+        let args = LaunchArgs.all
         func arg(_ name: String) -> String? {
             guard let i = args.firstIndex(of: name), i + 1 < args.count else { return nil }
             return args[i + 1]
@@ -230,7 +230,7 @@ final class AppModel: ObservableObject {
             }
             if let old = previous[check.id].flatMap(CheckStatus.init(rawValue:)), old <= .info, check.status == .notPQ {
                 let why = reason == "macOS update" ? " after a macOS update" : ""
-                notify("\(check.title) is no longer quantum-secure\(why)", check.summary)
+                notify("\(check.title) is no longer quantum-secure\(why)", "Open Quantum Guard for details.")
             }
         }
         defaults.set(Dictionary(uniqueKeysWithValues: results.map { ($0.id, $0.status.rawValue) }), forKey: "lastStatuses")
@@ -394,7 +394,7 @@ final class AppModel: ObservableObject {
 
     // MARK: Onboarding
 
-    var needsOnboarding: Bool { sandboxed || CommandLine.arguments.contains("--onboarding") || !defaults.bool(forKey: "didOnboard") }
+    var needsOnboarding: Bool { sandboxed || LaunchArgs.all.contains("--onboarding") || !defaults.bool(forKey: "didOnboard") }
 
     func finishOnboarding() {
         if !sandboxed { defaults.set(true, forKey: "didOnboard") }
@@ -476,4 +476,14 @@ final class FileWatcher {
             FSEventStreamRelease(stream)
         }
     }
+}
+
+/// Launch flags like --ssh-config, --state-dir and --review are for tests and screenshots. A release
+/// build ignores them, so another process can't start the signed app pointed at a crafted config or state.
+enum LaunchArgs {
+    #if DEBUG
+    static let all = CommandLine.arguments
+    #else
+    static let all = Array(CommandLine.arguments.prefix(1))
+    #endif
 }

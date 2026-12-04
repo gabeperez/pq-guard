@@ -42,7 +42,7 @@ notarize() {
     xcrun stapler staple "$1"
 }
 
-./build.sh "$STAGE"
+BUILD_CONFIG=release ./build.sh "$STAGE"
 APP="$STAGE/Quantum Guard.app"
 DEVID="$(codesign -dvv "$APP" 2>&1 | sed -n 's/^Authority=\(Developer ID Application:.*\)/\1/p' | head -1)"
 
@@ -58,7 +58,7 @@ tiffutil -cathidpicheck "$STAGE/bg.png" "$STAGE/bg@2x.png" -out "$STAGE/backgrou
 echo "→ DMG…"
 mkdir -p dist
 rm -f "$DMG"
-uvx --quiet dmgbuild -s packaging/dmg_settings.py \
+uvx --quiet --from 'dmgbuild==2.0.0' dmgbuild -s packaging/dmg_settings.py \
     -D app="$APP" -D background="$STAGE/background.tiff" -D icon="$ROOT/AppIcon.icns" \
     "Quantum Guard" "$DMG"
 codesign --force --timestamp --sign "$DEVID" "$DMG"

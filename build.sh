@@ -12,9 +12,12 @@ DEST="${1:-$HOME/Applications}"
 APP="$DEST/Quantum Guard.app"
 cd "$ROOT"
 
-echo "→ swift build (release, arm64 + x86_64)…"
-swift build -c release --arch arm64 --arch x86_64 >/dev/null
-BIN_DIR="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)"
+# BUILD_CONFIG=debug keeps the test-only launch flags (--ssh-config, --dashboard, …) for screenshots.
+# Release builds ignore them. Never ship a debug build.
+CONFIG="${BUILD_CONFIG:-release}"
+echo "→ swift build ($CONFIG, arm64 + x86_64)…"
+swift build -c "$CONFIG" --arch arm64 --arch x86_64 >/dev/null
+BIN_DIR="$(swift build -c "$CONFIG" --arch arm64 --arch x86_64 --show-bin-path)"
 
 if [ ! -f AppIcon.icns ]; then
     echo "→ generating icon…"

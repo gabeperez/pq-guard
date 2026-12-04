@@ -294,7 +294,7 @@ struct OnboardingView: View {
     /// Test-only (sandboxed runs): `--onboarding-advance N` presses the primary button N times,
     /// waiting for each step's work to finish, so every screen can be captured without clicks.
     func autoAdvanceForTesting() async {
-        let args = CommandLine.arguments
+        let args = LaunchArgs.all
         guard app.sandboxed, let i = args.firstIndex(of: "--onboarding-advance"), i + 1 < args.count,
               let count = Int(args[i + 1]) else { return }
         for _ in 0..<count {

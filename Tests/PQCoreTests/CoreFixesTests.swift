@@ -19,6 +19,22 @@ import Testing
         #expect(StateStore(env: mac.env).record("ssh-kex") != nil)
     }
 
+    @Test func oldBackupsArePrunedButUndoBackupsAreKept() throws {
+        let mac = try FakeMac()
+        let dir = mac.env.backupDir
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let names = (10...24).map { "ssh-config-20261201-1200\($0).bak" } + ["gitconfig-20261201-120000.bak"]
+        for n in names { try mac.write(dir.appendingPathComponent(n), Data("x".utf8)) }
+        let needed = dir.appendingPathComponent("ssh-config-20261201-120010.bak").standardizedFileURL.path
+        SafeFile.pruneBackups(in: dir, keep: 10, protecting: [needed])
+        let left = Set(try FileManager.default.contentsOfDirectory(atPath: dir.path))
+        #expect(left.contains("ssh-config-20261201-120010.bak"))      // oldest, but an Undo needs it
+        #expect(left.contains("ssh-config-20261201-120024.bak"))      // newest
+        #expect(!left.contains("ssh-config-20261201-120014.bak"))     // pruned
+        #expect(left.contains("gitconfig-20261201-120000.bak"))       // other labels counted separately
+        #expect(left.filter { $0.hasPrefix("ssh-config") }.count == 11)
+    }
+
     @Test func corruptStateIsMovedAsideNotOverwritten() throws {
         let mac = try FakeMac()
         try mac.write(mac.env.stateDir.appendingPathComponent("state.json"), Data("{ not json".utf8))
@@ -48,14 +64,27 @@ import Testing
     }
 
     @Test func crlfBlockIsFoundAndRemoved() {
-        let text = "# Quantum Guard: x\r\nKexAlgorithms ^a\r\n# Quantum Guard end\r\nHost h\r\n"
+        let text = "# Quantum Guard: x (added 2026-12-01). Undo in Quantum Guard.\r\nKexAlgorithms ^a\r\n# Quantum Guard end\r\nHost h\r\n"
         #expect(SSHConfigText.removeBlock(from: text) == "Host h\r\n")
     }
 
     @Test func blocksWrittenBeforeTheRenameAreStillFound() {
-        let old = "# PQ Guard: prefer post-quantum key exchange\nKexAlgorithms ^a\n# PQ Guard end\nHost h\n"
+        let old = "# PQ Guard: prefer post-quantum key exchange (added 2026-12-01). Undo in PQ Guard.\nKexAlgorithms ^a\n# PQ Guard end\nHost h\n"
         #expect(SSHConfigText.containsBlock(old))
         #expect(SSHConfigText.removeBlock(from: old) == "Host h\n")
+    }
+
+    @Test func aUsersOwnMarkerLikeCommentIsNeverDeleted() {
+        let block = SSHConfigText.makeBlock(directive: "KexAlgorithms ^a", exemptHosts: [], date: "2026-12-01").joined(separator: "\n")
+        let text = "# Quantum Guard: my own note\nalias x=y\n" + block + "\nHost h\n"
+        #expect(SSHConfigText.removeBlock(from: text) == "# Quantum Guard: my own note\nalias x=y\nHost h\n")
+        #expect(SSHConfigText.removeBlock(from: block + "\n" + block + "\n") == nil)  // two blocks: refuse
+    }
+
+    @Test func hostLinesWithEscapesAreNotRewritten() {
+        #expect(SSHConfigText.removeAliases(["b"], from: "Host a\\ b c\n").unsafeLine != nil)
+        #expect(SSHConfigText.removeAliases(["c"], from: "Host \"#keep\" c\n").unsafeLine != nil)
+        #expect(SSHConfigText.removeAliases(["c"], from: "Host keep c\n").text == "Host keep\n")
     }
 
     @Test func aLoneEndMarkerStillCountsAsPresent() {

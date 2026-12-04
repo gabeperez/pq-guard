@@ -27,6 +27,13 @@ public final class StateStore: @unchecked Sendable {
         withContents(write: true) { $0.applied[ruleId] = record }
     }
 
+    /// Every backup an Undo record points to.
+    public func referencedBackups() -> Set<String> {
+        withContents(write: false) { c in
+            Set(c.applied.values.compactMap { $0.backupPath.map { URL(fileURLWithPath: $0).standardizedFileURL.path } })
+        }
+    }
+
     public func cached(_ key: String, maxAge: TimeInterval) -> String? {
         withContents(write: false) { c in
             guard let hit = c.cache[key], Date().timeIntervalSince(hit.at) < maxAge else { return nil }

@@ -116,6 +116,8 @@ public final class CurlRule: PQRule, @unchecked Sendable {
         if plan.payload["install"] == "1" {
             var env = Shell.baseEnvironment()
             env["HOMEBREW_NO_ENV_HINTS"] = "1"
+            env["HOMEBREW_NO_ANALYTICS"] = "1"
+            env["HOMEBREW_NO_AUTO_UPDATE"] = "1"
             let r = Shell.run("\(prefix)/bin/brew", ["install", "curl"], environment: env, timeout: 900)
             guard FileManager.default.isExecutableFile(atPath: "\(prefix)/opt/curl/bin/curl") else {
                 throw PQError.commandFailed("brew install curl failed: " + (r.stderr.lineList.last.map(String.init) ?? "exit \(r.status)"))

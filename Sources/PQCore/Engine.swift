@@ -82,6 +82,7 @@ public final class Engine: @unchecked Sendable {
 
         let record = try rule.apply(plan, context())
         state.setRecord(record, for: rule.spec.id)
+        SafeFile.pruneBackups(in: env.backupDir, protecting: state.referencedBackups())
         var report = ApplyReport(ruleId: rule.spec.id, message: "Applied.", backupPath: record.backupPath, before: before)
 
         guard isSSH, !liveHosts.isEmpty else { return report }
@@ -123,6 +124,9 @@ public final class Engine: @unchecked Sendable {
         guard let data = SafeFile.read(env.sshConfig) else { throw PQError.notApplicable("~/.ssh/config doesn't exist.") }
         let text = try SafeFile.editableText(data, name: "~/.ssh/config")
         let removal = SSHConfigText.removeAliases(Set(aliases), from: text)
+        if removal.unsafeLine != nil {
+            throw PQError.notApplicable("That Host line uses quotes, backslashes or # in a name. Edit ~/.ssh/config by hand.")
+        }
         guard !removal.removed.isEmpty else {
             throw PQError.notApplicable("\(aliases.joined(separator: ", ")) isn't a Host name in ~/.ssh/config.")
         }
@@ -151,6 +155,9 @@ public final class Engine: @unchecked Sendable {
         }
         let aliases = Set((plan.payload["aliases"] ?? "").split(separator: ",").map(String.init))
         let removal = SSHConfigText.removeAliases(aliases, from: try SafeFile.editableText(data, name: "~/.ssh/config"))
+        guard removal.unsafeLine == nil, !removal.removed.isEmpty else {
+            throw PQError.notApplicable("That Host line can't be changed safely. Edit ~/.ssh/config by hand.")
+        }
         let inspector = SSHInspector(env: env)
         let outcome = try SafeFile.replace(env.sshConfig, with: Data(removal.text.utf8), expectedSHA256: SafeFile.sha256(data),
                                            backupDir: env.backupDir, backupLabel: "ssh-config") { candidate in
@@ -169,6 +176,7 @@ public final class Engine: @unchecked Sendable {
                 .joined(separator: ",")
         }
         state.setRecord(record, for: Self.hostRemovalId)
+        SafeFile.pruneBackups(in: env.backupDir, protecting: state.referencedBackups())
         return ApplyReport(ruleId: Self.hostRemovalId, message: "Removed \(removal.removed.joined(separator: ", ")) from ~/.ssh/config.",
                            backupPath: outcome.backup?.path)
     }

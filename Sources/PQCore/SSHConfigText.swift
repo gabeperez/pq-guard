@@ -119,7 +119,9 @@ public enum SSHConfigText {
 
     static func isBegin(_ line: String) -> Bool {
         let t = line.trimmingCharacters(in: .whitespacesAndNewlines)
-        return t.hasPrefix(beginMarker) || t.hasPrefix(legacyBeginMarker)
+        // The generated line always carries "(added <date>)" and "Undo in", so a user's own
+        // "# Quantum Guard: note" comment is never taken for the start of a block.
+        return (t.hasPrefix(beginMarker) || t.hasPrefix(legacyBeginMarker)) && t.contains("(added ") && t.contains("Undo in ")
     }
     static func isEnd(_ line: String) -> Bool {
         let t = line.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -167,7 +169,8 @@ public enum SSHConfigText {
     /// Removes the first marked block. Returns nil when no complete block is present.
     public static func removeBlock(from text: String) -> String? {
         var lines = text.components(separatedBy: "\n")
-        guard let start = lines.firstIndex(where: isBegin),
+        guard lines.filter(isBegin).count == 1, lines.filter(isEnd).count == 1,
+              let start = lines.firstIndex(where: isBegin),
               let end = lines[start...].firstIndex(where: isEnd)
         else { return nil }
         lines.removeSubrange(start...end)
@@ -179,6 +182,9 @@ public enum SSHConfigText {
         /// Diff-style preview of what changes.
         public var preview: [String]
         public var removed: [String]
+        /// A Host line that also keeps other names but uses backslashes, single quotes or `#` in a
+        /// name. Rewriting it could change what the remaining names mean, so the edit is refused.
+        public var unsafeLine: String? = nil
     }
 
     /// Removes Host aliases. A name that shares its Host line with others is taken off that line;
@@ -199,6 +205,9 @@ public enum SSHConfigText {
             let keep = d.args.filter { !aliases.contains($0) }
             removed += d.args.filter(aliases.contains)
             if !keep.isEmpty {
+                if lines[i].contains("\\") || lines[i].contains("'") || keep.contains(where: { $0.contains("#") }) {
+                    return AliasRemoval(text: text, preview: [], removed: [], unsafeLine: lines[i])
+                }
                 let indent = String(lines[i].prefix { $0 == " " || $0 == "\t" })
                 let keyword = lines[i].trimmingCharacters(in: .whitespaces).prefix { !$0.isWhitespace && $0 != "=" }
                 // Re-quote names with spaces so `"my box"` stays one alias; keep a trailing comment.

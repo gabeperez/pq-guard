@@ -150,8 +150,7 @@ public final class AppleTLSRule: PQRule, @unchecked Sendable {
 
     public func undo(_ ctx: RuleContext) throws -> UndoReport {
         guard let record = ctx.state.record(spec.id) else { throw PQError.notApplied(spec.title) }
-        let domain = record.extra["domain"] ?? domain
-        let key = record.extra["key"] ?? key
+        let domain = self.domain, key = self.key  // never names taken from the state file
         guard let type = record.extra["previousType"], let raw = record.extra["previousRaw"] else {
             throw PQError.io("The record for this change is incomplete. Quantum Guard can't restore the old value.")
         }

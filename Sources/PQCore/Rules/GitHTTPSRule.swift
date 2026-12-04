@@ -19,9 +19,9 @@ public final class GitHTTPSRule: PQRule, @unchecked Sendable {
     /// True if any insteadOf rule (following [include]s) sends https://host/ to SSH, in either the
     /// `git@host:` or the `ssh://git@host/` form.
     func isRouted(_ host: String, git: String) -> Bool {
-        let r = self.git(git, ["config", "--global", "--includes", "--get-regexp", #"^url\..*\.insteadof$"#])
-        for line in r.stdout.lineList {
-            let parts = line.split(separator: " ", maxSplits: 1).map(String.init)
+        let r = self.git(git, ["config", "--global", "--includes", "-z", "--get-regexp", #"^url\..*\.insteadof$"#])
+        for record in r.stdout.split(separator: "\0") {
+            let parts = record.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
             guard parts.count == 2 else { continue }
             let value = parts[1].trimmingCharacters(in: .whitespaces)
             guard value == "https://\(host)/" || value == "https://\(host)" else { continue }
@@ -86,16 +86,16 @@ public final class GitHTTPSRule: PQRule, @unchecked Sendable {
         return false
     }
 
-    /// A working key is cached for a day, a refused one for an hour and an unreachable host for
-    /// half an hour. A manual refresh (fresh) checks again, so a newly added key shows up then.
+    /// Signing in offers the user's agent keys and can trigger agent prompts, so background checks
+    /// reuse results: a working key for a day, a refused one for 12 hours, an unreachable host for 2. A manual refresh (fresh) checks again, so a newly added key shows up then.
     func access(_ host: String, ctx: RuleContext) -> Access {
         guard knownHost(host, ctx: ctx) else { return .notUsed }
         let key = "gitauth|\(host)"
         if !ctx.fresh {
             if ctx.state.cached(key, maxAge: 24 * 3600) == "works" { return .works }
             // Failures are cached too, so routine checks don't keep logging in. Refresh skips the cache.
-            if ctx.state.cached(key, maxAge: 3600) == "keyNotAdded" { return .keyNotAdded }
-            if ctx.state.cached(key, maxAge: 1800) == "unreachable" { return .unreachable }
+            if ctx.state.cached(key, maxAge: 12 * 3600) == "keyNotAdded" { return .keyNotAdded }
+            if ctx.state.cached(key, maxAge: 2 * 3600) == "unreachable" { return .unreachable }
         }
         let result = sshAuth(host, env: ctx.env)
         ctx.state.setCached(key, result.rawValue)
@@ -317,8 +317,10 @@ public final class GitHTTPSRule: PQRule, @unchecked Sendable {
                 return UndoReport(ruleId: spec.id, mode: .restoredBackup, message: "Restored your git config byte for byte.", byteIdentical: identical)
             }
         }
-        let git = record.extra["git"] ?? gitPath()
-        for host in (record.extra["hosts"] ?? "").split(separator: ",") { unset(String(host), git: git) }
+        let git = gitPath()
+        for host in (record.extra["hosts"] ?? "").split(separator: ",").map(String.init) where Self.keyPages[host] != nil {
+            unset(host, git: git)
+        }
         return UndoReport(ruleId: spec.id, mode: .removedBlock,
                           message: "Your git config changed after the fix. Only Quantum Guard's insteadOf settings were removed.",
                           byteIdentical: nil)

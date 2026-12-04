@@ -140,10 +140,11 @@ No telemetry, accounts or analytics. Quantum Guard only connects to:
 
 - `github.com`, `gitlab.com`, `bitbucket.org` (and your own hosts, if you choose) to test SSH key exchange.
   The test stops before login: no key, password or user name is sent, and `known_hosts` isn't touched.
-- Git hosts already in your `known_hosts`, with `ssh -T` and your own key (the same login `git clone` does),
-  to see if your key is added. Only after SSH is quantum-secure.
-- `pq.cloudflareresearch.com`, once, to see which TLS group curl negotiates. Your `~/.curlrc` isn't used.
-- Homebrew, only if you approve the curl fix.
+- Git hosts already in your `known_hosts`, with `ssh -T` (the same sign-in `git clone` does, so the host sees
+  the keys your agent offers), to see if your key is added. Only after SSH is quantum-secure; repeated at most
+  once a day in the background.
+- `pq.cloudflareresearch.com`, about every 6 hours, to see which TLS group curl negotiates. Your `~/.curlrc` isn't used.
+- Homebrew, only if you approve the curl fix (with Homebrew analytics and auto-update off).
 - GitHub Releases, once a day, for updates. You can turn this off in Settings.
 
 ## Not built yet
