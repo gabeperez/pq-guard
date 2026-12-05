@@ -2,7 +2,7 @@ import Foundation
 import PQCore
 
 let usage = """
-qguard: find and safely fix what keeps this Mac from being quantum-secure.
+qguard: find and fix the post-quantum gaps on this Mac.
 
 Usage:
   qguard audit [--json] [--fresh]        Check every rule (add --redact before sharing the output)

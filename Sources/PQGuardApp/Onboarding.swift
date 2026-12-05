@@ -420,8 +420,8 @@ struct WelcomeStep: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             StepHeader(
-                title: "Make this Mac quantum-secure",
-                subtitle: "Traffic recorded today could be decrypted later by a quantum computer. Your Mac already supports the fix (ML-KEM), but it's often off."
+                title: "Find and fix post-quantum gaps",
+                subtitle: "Traffic recorded today could be decrypted later by a quantum computer. Your Mac supports most of the fix (ML-KEM) already, but it's often off or not offered first."
             )
             VStack(alignment: .leading, spacing: 16) {
                 Promise(icon: "magnifyingglass", title: "Find the gaps",
@@ -429,7 +429,7 @@ struct WelcomeStep: View {
                 Promise(icon: "doc.text.magnifyingglass", title: "Show every change first",
                         text: "See the exact lines first. Nothing changes without your OK.")
                 Promise(icon: "arrow.uturn.backward", title: "Keep it reversible",
-                        text: "Every change can be undone. Edited files are backed up first.")
+                        text: "You can undo every change. Edited files are backed up first.")
                 Promise(icon: "key.slash", title: "Never send your secrets",
                         text: "Connection tests send no key or password. The git check signs in like git clone.")
             }

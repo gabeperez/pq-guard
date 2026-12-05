@@ -2,9 +2,11 @@
 
 Research done 2026-12-03 from vendor and primary sources, plus live probes from a macOS 27 test machine. Items marked *unverified* need a primary source before they ship as checks.
 
+This is a planning document, not a promise. Some items below have shipped; the rest may change or be dropped.
+
 ## Where Quantum Guard stands
 
-There are plenty of post-quantum tools, but none of them audit or fix the Mac itself:
+Of the post-quantum tools we looked at, none audit or fix a Mac itself:
 - **Enterprise inventory tools** (IBM Quantum Safe / Guardium, SandboxAQ AQtive Guard, Keyfactor AgileSec, QuSecure) inventory code and fleets.
 - **Open scanners** (pqcscan, testssl.sh, CBOMkit) probe remote servers or scan repos.
 - **Web checks** (Cloudflare, DigiCert) test one browser.
@@ -19,7 +21,7 @@ Quantum Guard's opening is "this Mac, checked locally, fixed safely".
 4. **Apple's TLS stack (URLSession, Network.framework, Safari) offers X25519MLKEM768 by default since macOS 26.** It can be quietly turned off by `AllowPQTLSFallback` in `com.apple.network.tls` Apple calls it a temporary compatibility switch.
 5. **ML-KEM-768 hybrids meet NIST guidance but not CNSA 2.0, which requires ML-KEM-1024.** Quantum Guard must never claim CNSA 2.0.
 
-## Now (next release)
+## Considered first
 
 | Check or feature | Detect | Fix | Why first |
 |---|---|---|---|

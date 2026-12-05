@@ -5,7 +5,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Quantum Guard: check this Mac for post-quantum gaps</title>
-  <meta name="description" content="A free menu bar app that finds where your Mac isn't quantum-secure and fixes it, with a preview, a backup and undo.">
+  <meta name="description" content="A free menu bar app that finds the post-quantum gaps on your Mac and fixes the ones it can, with a preview, a backup and undo.">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#f7f8f6" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#111513" media="(prefers-color-scheme: dark)">
@@ -16,7 +16,7 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Quantum Guard">
   <meta property="og:title" content="Quantum Guard: check this Mac for post-quantum gaps">
-  <meta property="og:description" content="A free menu bar app that finds where your Mac isn't quantum-secure and fixes it, with a preview, a backup and undo.">
+  <meta property="og:description" content="A free menu bar app that finds the post-quantum gaps on your Mac and fixes the ones it can, with a preview, a backup and undo.">
   <meta property="og:url" content="https://gabeperez.github.io/quantum-guard/">
   <meta property="og:image" content="https://gabeperez.github.io/quantum-guard/assets/og.png">
   <meta property="og:image:width" content="1200">
@@ -24,7 +24,7 @@
   <meta property="og:image:alt" content="Quantum Guard: find and fix the post-quantum gaps on your Mac">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Quantum Guard: check this Mac for post-quantum gaps">
-  <meta name="twitter:description" content="A free menu bar app that finds where your Mac isn't quantum-secure and fixes it, with a preview, a backup and undo.">
+  <meta name="twitter:description" content="A free menu bar app that finds the post-quantum gaps on your Mac and fixes the ones it can, with a preview, a backup and undo.">
   <meta name="twitter:image" content="https://gabeperez.github.io/quantum-guard/assets/og.png">
 
   <!--
@@ -56,8 +56,8 @@
   <main id="main">
     <section class="hero wrap" aria-labelledby="hero-title">
       <div class="hero-copy">
-        <h1 id="hero-title">Make your Mac quantum-secure.</h1>
-        <p class="lede">Quantum Guard finds where your Mac still uses classical key exchange and fixes it. You approve every change, and each one can be undone.</p>
+        <h1 id="hero-title">Find and fix the post-quantum gaps on your Mac.</h1>
+        <p class="lede">Quantum Guard finds where your Mac still uses classical key exchange and fixes what it can. You approve every change, and you can undo each one.</p>
         <div class="cta-row">
           <a class="button primary" href="https://github.com/gabeperez/quantum-guard/releases/latest">Download for macOS</a>
           <a class="button secondary" href="https://github.com/gabeperez/quantum-guard">View the source</a>
@@ -76,11 +76,11 @@
         <ul class="cards">
           <li class="card">
             <h3>SSH key exchange</h3>
-            <p>macOS's SSH offers classical key exchange first, though it supports <code>mlkem768x25519-sha256</code>. One line in <code>~/.ssh/config</code> fixes that.</p>
+            <p>macOS's SSH offers classical key exchange first, though it supports <code>mlkem768x25519-sha256</code>. A short block in <code>~/.ssh/config</code> fixes that.</p>
           </li>
           <li class="card">
             <h3>curl</h3>
-            <p>Tests what your Terminal's <code>curl</code> negotiates. If it's classical, Quantum Guard offers Homebrew curl.</p>
+            <p>Tests what your Terminal's <code>curl</code> negotiates. If it's classical and you use Homebrew, Quantum Guard can switch Terminal to Homebrew's curl.</p>
           </li>
           <li class="card">
             <h3>git over HTTPS</h3>
@@ -107,7 +107,7 @@
 
     <section id="safety" class="wrap section" aria-labelledby="safety-title">
       <h2 id="safety-title">How it stays safe</h2>
-      <p class="section-lede">Every change goes through four steps.</p>
+      <p class="section-lede">How a change is made.</p>
       <ol class="steps">
         <li>
           <h3>Preview</h3>
@@ -115,15 +115,15 @@
         </li>
         <li>
           <h3>Back up</h3>
-          <p>The original is saved, readable only by you.</p>
+          <p>Files are backed up first, readable only by you.</p>
         </li>
         <li>
           <h3>Validate</h3>
-          <p><code>ssh</code> checks the new config before it's saved. If the check fails, nothing changes.</p>
+          <p><code>ssh</code>, <code>sshd</code> or your shell checks the new file before it's saved. If the check fails, nothing changes.</p>
         </li>
         <li>
           <h3>Undo</h3>
-          <p>One click restores the original, byte for byte if you haven't edited the file since. If a tested host stops connecting, Quantum Guard rolls back on its own.</p>
+          <p>One click restores the original, byte for byte if you haven't edited the file since. If a tested host stops connecting after the SSH fix, Quantum Guard rolls back on its own.</p>
         </li>
       </ol>
 
@@ -144,7 +144,7 @@
       <div class="wrap narrow">
         <h2 id="why-title">Why now</h2>
         <p>Traffic recorded today could be decrypted later by a quantum computer. That's why key exchange matters first.</p>
-        <p>NIST published post-quantum standards in 2024 and plans to disallow classical public-key algorithms after 2035.</p>
+        <p>NIST published post-quantum standards in 2024, and its transition plan disallows classical public-key algorithms after 2035.</p>
         <p>Your Mac already supports most of it. It's just off, or not offered first.</p>
       </div>
     </section>

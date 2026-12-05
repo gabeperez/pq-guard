@@ -4,7 +4,7 @@
 
 A free, open source menu bar app that finds the post-quantum gaps on your Mac and fixes the ones it can. You approve every change, and you can undo each one.
 
-<p align="center"><img src="docs/assets/menu.png" width="380" alt="The Quantum Guard menu: one fix ready for SSH key exchange, five areas protected"></p>
+<p align="center"><img src="docs/assets/menu.png" width="380" alt="The Quantum Guard menu: one fix ready for SSH key exchange, 4 of 6 areas protected"></p>
 
 ## Install
 
@@ -22,8 +22,8 @@ Nothing until you approve it. These are the only things Quantum Guard writes:
 
 | Fix | What it writes | Undo |
 |---|---|---|
-| SSH key exchange | One marked block in `~/.ssh/config` | Restores the original byte for byte |
-| curl in Terminal | `brew install curl`, plus one marked PATH line at the end of `~/.zshrc` or `~/.bash_profile` | Removes the line |
+| SSH key exchange | One marked block in `~/.ssh/config` | Restores the original byte for byte, or removes the block if you've edited the file since |
+| curl in Terminal | `brew install curl`, plus one marked PATH line at the end of `~/.zshrc` or `~/.bash_profile` | Removes the line. Homebrew's curl stays installed |
 | Git over HTTPS | `url."git@host:".insteadOf "https://host/"` in your global git config, per host where your SSH key works | Removes those entries |
 | This Mac's SSH server | A drop-in file in `/etc/ssh/sshd_config.d/` (admin password; only if the server refuses post-quantum) | Deletes the file |
 | Apple apps and Safari | `defaults delete com.apple.network.tls AllowPQTLSFallback`, only if that switch is on in your own settings | Writes the old value back |
@@ -83,7 +83,7 @@ drawn by `packaging/make_dmg_background.swift`.
 | `curl-path` | Asks your login shell which `curl` a new Terminal uses, then reads `kex=` from `https://pq.cloudflareresearch.com/cdn-cgi/trace`. Fix: `brew install curl` if needed, plus a marked PATH line at the end of `~/.zshrc` (or `~/.bash_profile`). |
 | `git-https` | `git-remote-https` links Apple's `/usr/lib/libcurl`. Fix (only after `ssh-kex`, and only for hosts where your SSH key works): `url."git@host:".insteadOf "https://host/"`. |
 | `apple-tls` | Reads `AllowPQTLSFallback` in `com.apple.network.tls` (your settings, the Mac-wide plist and managed profiles). Apple's TLS stack offers X25519MLKEM768 by default since macOS 26; this switch lets connections fall back to classical TLS. Fix: delete the key at user level. If a profile or the Mac-wide file sets it, Quantum Guard says who controls it instead. |
-| `browsers` | Report only. Chrome, Edge and Brave below Chromium 131 are classical, as is the `PostQuantumKeyAgreementEnabled` policy set to false before 147. Firefox below 132, or with `security.tls.enable_kyber` off in `user.js`/`prefs.js`/`policies.json`. Browsers it can't read yet, such as Opera and Orion, are listed as not checked. |
+| `browsers` | Report only. Chrome, Edge and Brave below Chromium 131 don't offer ML-KEM, and neither does Chromium before 147 with the `PostQuantumKeyAgreementEnabled` policy set to false. Firefox doesn't below 132, or with `security.tls.enable_kyber` off in `user.js`/`prefs.js`/`policies.json`. Browsers it can't read yet, such as Opera and Orion, are listed as not checked. |
 | `remote-login` | If Remote Login is on, offers *only* PQ algorithms to localhost. Stock macOS sshd accepts them, so usually no change is needed. The admin-password fix (a drop-in in `/etc/ssh/sshd_config.d/`) is offered only if the server refuses PQ, such as under the FIPS profile. |
 
 Rules are data in `Sources/PQCore/RuleSpec.swift`: algorithms, hosts, lines and paths live in the
@@ -92,12 +92,12 @@ catalog, and the engine has one behavior per `kind`.
 ## Safety
 
 - Nothing is written until you approve it. The review window shows the exact diff first. Auto-apply is off by default. When on, it covers only `ssh-kex`, and never re-applies a fix you undid, removed by hand, or that rolled back.
-- Every write: timestamped backup in `~/Library/Application Support/PQ Guard/Backups` (mode 600), temp file in the same folder, validation, then `rename(2)`. The original mode and owner are kept. Symlinked configs are written through, not replaced.
+- Edits to `~/.ssh/config` and your shell profile: timestamped backup in `~/Library/Application Support/PQ Guard/Backups` (mode 600), temp file in the same folder, a check (`ssh -G` or your shell's `-n`), then `rename(2)`. The original mode and owner are kept. Symlinked files are written through, not replaced. Your git config is backed up the same way, then changed with `git config`.
 - Validation: the candidate file is checked by `ssh -G` through a wrapper (`Include candidate` + `Include /etc/ssh/ssh_config`). The wrapper is needed because `ssh -F` alone skips the system config. If ssh rejects it, or PQ still isn't first, nothing is written.
 - The file is re-hashed right before the swap. If it changed after you reviewed it, the fix is refused.
 - Hosts with their own `KexAlgorithms` line keep it. The block goes after them, and ssh uses the first value it reads.
 - Live tests send no credentials: every auth method off, `IdentityAgent=none`, `ControlPath=none`, `BatchMode=yes`. Hosts that use ProxyJump/ProxyCommand are skipped.
-- Auto-rollback: if a host completed key exchange before the change and doesn't after, the backup is restored and you're notified.
+- Auto-rollback (SSH fix, with live testing on, which is the default): if a tested host completed key exchange before the change and doesn't after, the backup is restored and you're notified.
 - Undo: if the file is unchanged since the fix, the backup is restored byte for byte. If you've edited it since, only Quantum Guard's marked lines are removed.
 
 ## Status in the menu

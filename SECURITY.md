@@ -1,6 +1,6 @@
 # Security policy
 
-Quantum Guard edits SSH, shell and git configuration files, so security reports are taken seriously.
+Quantum Guard edits SSH, shell and git configuration files. Please report security problems privately.
 
 ## Reporting a vulnerability
 
